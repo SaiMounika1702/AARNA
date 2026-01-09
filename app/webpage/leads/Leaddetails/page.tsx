@@ -132,6 +132,8 @@ export default function LeadDetailsPage({
   const [currentOpportunityId, setCurrentOpportunityId] = useState<
     number | null
   >(null);
+  const [originalTechnologies, setOriginalTechnologies] = useState<number[]>([]);
+
 
   const EMPTY_OPP_CONTACT_FORM: OppContact = {
     FullName: "",
@@ -184,7 +186,8 @@ export default function LeadDetailsPage({
       });
   }, []);
 
-  // ---------------- FORM STATES ----------------
+
+  // FORM STATES 
   const [editingValues, setEditingValues] = useState<Record<string, any>>({});
   const getCellValue = (key: string, fallback: any) => {
     return key in editingValues ? editingValues[key] : fallback;
@@ -233,11 +236,11 @@ export default function LeadDetailsPage({
     setCurrentOpportunityId(null);
     resetOpportunityForm();
 
-    setOppContacts([]); // clear saved contacts
-    setOppContactForm(EMPTY_OPP_CONTACT_FORM); // reset contact form
+    setOppContacts([]);
+    setOppContactForm(EMPTY_OPP_CONTACT_FORM);
     setSelectedOppContactIndex(null);
 
-    setOpportunityView("OPPORTUNITY"); // ensure correct view
+    setOpportunityView("OPPORTUNITY");
     setShowAddOpportunity(true);
   };
 
@@ -323,9 +326,9 @@ export default function LeadDetailsPage({
       setLead((prev) =>
         prev
           ? {
-              ...prev,
-              Activities: [...(prev.Activities || []), savedActivity],
-            }
+            ...prev,
+            Activities: [...(prev.Activities || []), savedActivity],
+          }
           : prev
       );
 
@@ -347,15 +350,9 @@ export default function LeadDetailsPage({
     if (!value) return "—";
 
     const d = new Date(value);
-    // if (isNaN(d.getTime())) return value;
-
     const day = String(d.getDate()).padStart(2, "0");
     const month = String(d.getMonth() + 1).padStart(2, "0");
     const year = d.getFullYear();
-
-    // const hours = String(d.getHours()).padStart(2, "0");
-    // const minutes = String(d.getMinutes()).padStart(2, "0");
-
     return `${day}-${month}-${year}`;
   };
 
@@ -396,9 +393,9 @@ export default function LeadDetailsPage({
       setLead((prev) =>
         prev
           ? {
-              ...prev,
-              Reminders: [...(prev.Reminders || []), savedReminder],
-            }
+            ...prev,
+            Reminders: [...(prev.Reminders || []), savedReminder],
+          }
           : prev
       );
 
@@ -478,7 +475,7 @@ export default function LeadDetailsPage({
     setCurrentOpportunityId(o.OpportunityId);
     setShowAddOpportunity(true);
 
-    /* 1️⃣ Load opportunity details */
+    /* 1 Load opportunity details */
     const oppRes = await fetch(
       `/api/employees/leads/${effectiveLeadId}/opportunities?OpportunityId=${o.OpportunityId}`
     );
@@ -497,15 +494,16 @@ export default function LeadDetailsPage({
       engagementId: oppData.EngagementId,
       technologies: oppData.TechnologyIds || [],
     });
+    setOriginalTechnologies(oppData.TechnologyIds || []);
 
-    /* 🔥 2️⃣ LOAD SAVED OPPORTUNITY CONTACTS (THIS WAS MISSING) */
+    /*  LOAD SAVED OPPORTUNITY CONTACTS  */
     const contactsRes = await fetch(
       `/api/employees/leads/${effectiveLeadId}/opportunities/${o.OpportunityId}/contacts`
     );
 
     if (contactsRes.ok) {
       const contacts = await contactsRes.json();
-      setOppContacts(contacts); // ✅ THIS FILLS THE UI
+      setOppContacts(contacts);
     } else {
       setOppContacts([]);
     }
@@ -515,14 +513,40 @@ export default function LeadDetailsPage({
 
   const buildOppContactSummary = () => {
     if (!oppContacts.length) return "-";
-
     if (oppContacts.length === 1) {
       const c = oppContacts[0];
       return `${c.FullName} (${c.MobilePhone})`;
     }
-
     return `${oppContacts[0].FullName} +${oppContacts.length - 1}`;
   };
+
+  const buildFullOppContactSummary = (contacts: OppContact[]) => {
+    if (!contacts.length) return "-";
+
+    return contacts
+      .map(
+        (c) =>
+          `Full Name: ${c.FullName || "-"}\n` +
+          `Mobile: ${c.MobilePhone || "-"}\n` +
+          `Email: ${c.WorkEmail || "-"}`
+      )
+      .join("\n\n");
+  };
+
+
+  const normalizeTechnology = (tech?: string) => {
+    if (!tech) return "-";
+
+    return Array.from(
+      new Set(
+        tech
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+      )
+    ).join(", ");
+  };
+
 
   const handleSaveOpportunity = async () => {
     const isEdit = mode === "edit";
@@ -544,12 +568,23 @@ export default function LeadDetailsPage({
       return;
     }
 
-    // 1️⃣ SAVE OPPORTUNITY
+    if (isEdit && !currentOpportunityId) {
+      alert("Opportunity ID missing");
+      return;
+    }
+
+    if (opportunityForm.technologies.length === 0) {
+      alert("Please select at least one Technology");
+      return;
+    }
+
+    // 1 SAVE OPPORTUNITY
     const res = await fetch(`/api/employees/leads/${id}/opportunities`, {
       method: isEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...(isEdit && { OpportunityId: currentOpportunityId }),
+
         serviceId: opportunityForm.serviceId,
         statusId: opportunityForm.statusId,
         probabilityId: opportunityForm.probabilityId,
@@ -565,36 +600,74 @@ export default function LeadDetailsPage({
       return;
     }
 
-    // 2️⃣ READ RESPONSE (IMPORTANT)
+    // 2 READ RESPONSE
     const savedOpportunity = await res.json();
 
     const OpportunityId = isEdit
       ? currentOpportunityId
       : savedOpportunity.OpportunityId;
 
-    // 4️⃣ UPDATE UI (your existing logic)
-    setLead((prev) => {
-      if (!prev || !prev.Opportunities) return prev;
+    setCurrentOpportunityId(OpportunityId);
 
+    // 3 SAVE CONTACTS 
+    if (!isEdit && oppContacts.length > 0) {
+      await fetch(
+        `/api/employees/leads/${id}/opportunities/${OpportunityId}/contacts`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(oppContacts),
+        }
+      );
+    }
+
+    // 4 UPDATE UI
+    setLead((prev) => {
+      if (!prev) return prev;
+
+      // EDIT MODE 
+      if (isEdit) {
+        return {
+          ...prev,
+          Opportunities: (prev.Opportunities || []).map((o) =>
+            o.OpportunityId === OpportunityId
+              ? {
+                ...o,
+                Service: savedOpportunity.Service,
+                Probability: savedOpportunity.Probability,
+                Status: savedOpportunity.Status,
+                EngagementModel: savedOpportunity.EngagementModel,
+                Technology: normalizeTechnology(savedOpportunity.Technology),
+                OpportunityContact: buildOppContactSummary(),
+              }
+              : o
+          ),
+        };
+      }
+
+      // ADD MODE
       return {
         ...prev,
-        Opportunities: isEdit
-          ? prev.Opportunities.map((o) =>
-              o.OpportunityId === OpportunityId
-                ? { ...o, OpportunityContact: buildOppContactSummary() }
-                : o
-            )
-          : prev.Opportunities,
+        Opportunities: [
+          ...(prev.Opportunities || []),
+          {
+            ...savedOpportunity,
+            Technology: normalizeTechnology(savedOpportunity.Technology),
+            OpportunityContact: buildFullOppContactSummary(oppContacts),
+          },
+        ],
       };
     });
 
-    // 5️⃣ RESET & CLOSE
+    // 5 RESET & CLOSE
     setShowAddOpportunity(false);
-    setCurrentOpportunityId(null);
     setMode("add");
 
-    await fetchLeadDetails();
+    if (isEdit) {
+      await fetchLeadDetails();
+    }
   };
+
 
   const leadIdFromQuery = searchParams.get("leadId");
 
@@ -670,12 +743,11 @@ export default function LeadDetailsPage({
         try {
           const err = await res.json();
           errorMessage = err.error || errorMessage;
-        } catch {}
+        } catch { }
 
         throw new Error(errorMessage);
       }
 
-      // Redirect based on CURRENT stage
       // SHOW SUCCESS POPUP
       if (finalOrigin === "leads") {
         alert("Converted successfully to Prospect");
@@ -739,8 +811,8 @@ export default function LeadDetailsPage({
         const array = Array.isArray(all)
           ? all
           : all?.data && Array.isArray(all.data)
-          ? all.data
-          : [];
+            ? all.data
+            : [];
 
         const found = array.find(
           (x: any) => String(x.LeadId) === String(effectiveLeadId)
@@ -931,7 +1003,6 @@ export default function LeadDetailsPage({
     border: "1px solid rgba(148,148,148,0.4)",
     backgroundColor: "#252b36",
     color: "#ffffff",
-    // position: "sticky",
     top: 0,
     zIndex: 1,
     fontWeight: 600,
@@ -949,7 +1020,6 @@ export default function LeadDetailsPage({
   const tableWrap: React.CSSProperties = {
     background: "#fff",
     borderRadius: 6,
-    // padding: 12,
     boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
     border: "1px solid #e6e6e6",
     marginBottom: 16,
@@ -987,28 +1057,28 @@ export default function LeadDetailsPage({
   };
   const modalBox: React.CSSProperties = {
     background: "#fff",
-    borderRadius: 6, // ⬅ tighter corners (matches 2nd UI)
+    borderRadius: 6, 
     overflow: "hidden",
     maxHeight: "80vh",
     display: "flex",
-    width: 520, // ⬅ exact balanced width
+    width: 520, 
     flexDirection: "column",
   };
 
   const modalHeader: React.CSSProperties = {
     background: "#3a77e3",
     color: "white",
-    padding: "14px 20px", // 🔥 align with body/footer
+    padding: "14px 20px", 
     fontSize: 15,
     fontWeight: "bold",
-    flexShrink: 0, // 🔒 never shrink
+    flexShrink: 0,
   };
 
   const modalBody: React.CSSProperties = {
-    padding: "14px 16px", // ⬅ tighter padding
+    padding: "14px 16px", 
     display: "flex",
     flexDirection: "column",
-    gap: 10, // ⬅ better vertical spacing
+    gap: 10, 
     fontSize: 13,
     overflowY: "auto",
     flex: 1,
@@ -1020,7 +1090,7 @@ export default function LeadDetailsPage({
     display: "flex",
     justifyContent: "flex-start",
     gap: 10,
-    flexShrink: 0, // 🔒 never shrink
+    flexShrink: 0,
     background: "#fff",
     borderTop: "1px solid #e5e7eb",
   };
@@ -1074,6 +1144,9 @@ export default function LeadDetailsPage({
     fontSize: 13,
     fontWeight: 600,
   };
+
+
+
 
   // MAIN RENDER
 
@@ -1423,6 +1496,7 @@ export default function LeadDetailsPage({
           </tbody>
         </table>
       </div>
+
       {/* Lead Opportunities */}
       <div style={{ ...sectionTitle, display: "flex", alignItems: "center" }}>
         Lead Opportunities
@@ -1462,9 +1536,32 @@ export default function LeadDetailsPage({
                 <td style={tdStyle}>{o.Status}</td>
                 <td style={tdStyle}>{o.EngagementModel}</td>
                 <td style={tdStyle}>{o.Technology ?? "-"}</td>
-                <td style={{ ...tdStyle, whiteSpace: "pre-line" }}>
-                  {o.OpportunityContact}
+                <td
+                  style={{
+                    ...tdStyle,
+                    whiteSpace: "pre-line",
+                    lineHeight: "1.6",
+                  }}
+                >
+                  {String(o.OpportunityContact)
+                    .split(/(?=Full Name:)/g)
+                    .map((block, index, arr) => (
+                      <div
+                        key={index}
+                        style={{
+                          paddingBottom: 6,
+                          marginBottom: 6,
+                          borderBottom:
+                            index !== arr.length - 1
+                              ? "1px solid #6a6c72ff"
+                              : "none",
+                        }}
+                      >
+                        {block.trim()}
+                      </div>
+                    ))}
                 </td>
+
               </tr>
             ))}
 
@@ -1478,12 +1575,31 @@ export default function LeadDetailsPage({
           </tbody>
         </table>
       </div>
-      {/* -------------------- ADD ACTIVITY MODAL -------------------- */}
+      {/* ADD ACTIVITY MODAL */}
       {showAddActivity && (
-        <div style={modalOverlay}>
-          <div style={{ ...modalBox }}>
+        <div style={modalOverlay}
+          onClick={() => setShowAddActivity(false)}>
+          <div style={modalBox}
+            onClick={(e) => e.stopPropagation()}>
             {/* Header */}
-            <div style={modalHeader}>Add Lead Activity</div>
+            <div
+              style={{
+                ...modalHeader,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Add Lead Activity</span>
+              <span
+                style={{ cursor: "pointer", fontSize: 22 }}
+                onClick={() => {
+                  setShowAddActivity(false);
+                }}
+              >
+                ✕
+              </span>
+            </div>
 
             {/* Body */}
             <div style={modalBody}>
@@ -1557,19 +1673,38 @@ export default function LeadDetailsPage({
         </div>
       )}
 
-      {/* -------------------- ADD REMINDER MODAL -------------------- */}
+      {/* ADD REMINDER MODAL */}
       {showAddReminder && (
-        <div style={modalOverlay}>
-          <div style={modalBox}>
+        <div style={modalOverlay}
+          onClick={() => setShowAddReminder(false)}>
+          <div style={modalBox}
+            onClick={(e) => e.stopPropagation()}>
             {/* Header */}
-            <div style={modalHeader}>Add Lead Reminder</div>
+            <div
+              style={{
+                ...modalHeader,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Add Lead Reminder</span>
+              <span
+                style={{ cursor: "pointer", fontSize: 22 }}
+                onClick={() => {
+                  setShowAddReminder(false);
+                }}
+              >
+                ✕
+              </span>
+            </div>
 
             {/* Body */}
             <div style={modalBody}>
               <label>Reminder Date*</label>
               <input
                 type="date"
-                style={{ ...inputBox, width: 388 }}
+                style={{ ...inputBox, width: 480 }}
                 value={reminderForm.ReminderDate}
                 onChange={(e) =>
                   setReminderForm({
@@ -1581,7 +1716,7 @@ export default function LeadDetailsPage({
 
               <label>Reminder Notes*</label>
               <textarea
-                style={{ ...inputBox, height: 80, width: 388 }}
+                style={{ ...inputBox, height: 80, width: 480 }}
                 value={reminderForm.Notes}
                 onChange={(e) =>
                   setReminderForm({
@@ -1593,7 +1728,7 @@ export default function LeadDetailsPage({
 
               <label>Status*</label>
               <select
-                style={inputBox}
+                style={{ ...inputBox, width: 480 }}
                 value={reminderForm.Status}
                 onChange={(e) =>
                   setReminderForm({
@@ -1609,7 +1744,7 @@ export default function LeadDetailsPage({
 
               <label>Notification Channels*</label>
               <select
-                style={inputBox}
+                style={{ ...inputBox, width: 480 }}
                 value={reminderForm.Notification}
                 onChange={(e) =>
                   setReminderForm({
@@ -1627,7 +1762,7 @@ export default function LeadDetailsPage({
             </div>
 
             {/* Footer */}
-            <div style={modalFooter}>
+            <div style={{ ...modalFooter, paddingLeft: 280 }}>
               <button
                 style={cancelBtn}
                 onClick={() => {
@@ -1651,10 +1786,12 @@ export default function LeadDetailsPage({
         </div>
       )}
 
-      {/* -------------------- ADD OPPORTUNITY MODAL -------------------- */}
+      {/* - ADD OPPORTUNITY MODAL -*/}
       {showAddOpportunity && (
-        <div style={modalOverlay}>
-          <div style={{ ...modalBox, width: "60%", maxWidth: 1100 }}>
+        <div style={modalOverlay}
+          onClick={() => setShowAddOpportunity(false)}>
+          <div style={{ ...modalBox, width: "60%", maxWidth: 1100 }}
+            onClick={(e) => e.stopPropagation()}>
             {/* Header */}
             <div
               style={{
@@ -1720,7 +1857,7 @@ export default function LeadDetailsPage({
                       <select
                         style={{
                           ...inputBox,
-                          width: "100%", // ✅ important
+                          width: "100%",
                           boxSizing: "border-box",
                           maxHeight: 200,
                           overflowY: "auto",
@@ -1935,56 +2072,51 @@ export default function LeadDetailsPage({
                       </button>
                     </div>
 
-                    {/* SAVED CONTACT SUMMARY */}
-                    {oppContacts.map((c, i) => (
-                      <div
-                        key={i}
-                        onClick={() => {
-                          setSelectedOppContactIndex(i);
-                          setOppContactForm(c); // prefill form
-                          setOpportunityView("CONTACT"); // open form view
-                        }}
-                        style={{
-                          marginTop: 8,
-                          padding: 10,
-                          border: "1px solid #e5e7eb",
-                          borderRadius: 6,
-                          background: "#f9fafb",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <div style={{ fontSize: 13 }}>
-                          <strong>Name:</strong> {c.FullName}
-                        </div>
-                        <div style={{ fontSize: 12 }}>
-                          <strong>Phone:</strong> {c.MobilePhone}
-                        </div>
-                        <div style={{ fontSize: 12, color: "#3a77e3" }}>
-                          <strong>Email:</strong> {c.WorkEmail}
-                        </div>
+                    {/* OPPORTUNITY CONTACTS TABLE */}
+                    {oppContacts.length > 0 && (
+                      <div style={{ marginTop: 12 }}>
+                        <table
+                          style={{
+                            width: "100%",
+                            borderCollapse: "collapse",
+                            fontSize: 13,
+                            border: "1px solid #e5e7eb",
+                          }}
+                        >
+                          <thead>
+                            <tr style={{ background: "#f3f4f6" }}>
+                              <th style={oppTh}>Full Name</th>
+                              <th style={oppTh}>Email</th>
+                              <th style={oppTh}>Job Title</th>
+                              <th style={oppTh}>Phone Number</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {oppContacts.map((c, i) => (
+                              <tr
+                                key={i}
+                                style={{ cursor: "pointer" }}
+                                onClick={() => {
+                                  setSelectedOppContactIndex(i);
+                                  setOppContactForm(c);
+                                  setOpportunityView("CONTACT");
+                                }}
+                              >
+                                <td style={oppTd}>{c.FullName || "—"}</td>
+                                <td style={{ ...oppTd, color: "#2563eb" }}>
+                                  {c.WorkEmail || "—"}
+                                </td>
+                                <td style={oppTd}>{c.JobTitle || "—"}</td>
+                                <td style={oppTd}>{c.MobilePhone || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
-                    ))}
-                  </div>
-                  <div
-                    style={{ ...modalFooter, paddingLeft: 530, marginTop: 10 }}
-                  >
-                    <button
-                      style={cancelBtn}
-                      onClick={() => {
-                        setShowAddOpportunity(false);
-                        setMode("add");
-                        setCurrentOpportunityId(null);
-                        resetOpportunityForm();
-                      }}
-                    >
-                      Cancel
-                    </button>
-                    {opportunityView === "OPPORTUNITY" && (
-                      <button style={saveBtn} onClick={handleSaveOpportunity}>
-                        Save Opportunity
-                      </button>
                     )}
+
                   </div>
+                
                 </>
               )}
               {opportunityView === "CONTACT" && (
@@ -2414,19 +2546,50 @@ export default function LeadDetailsPage({
                           border: "none",
                           cursor: "pointer",
                         }}
-                        onClick={() => {
-                          const updated = oppContacts.filter(
-                            (_, i) => i !== selectedOppContactIndex
-                          );
-                          setOppContacts(updated);
-                          setOppContactForm(EMPTY_OPP_CONTACT_FORM);
-                          setSelectedOppContactIndex(null);
-                          setOpportunityView("OPPORTUNITY");
+                        onClick={async () => {
+                          if (selectedOppContactIndex === null) return;
+
+                          const contact = oppContacts[selectedOppContactIndex];
+
+                          try {
+                            //  BACKEND DELETE 
+                            if (contact.OpportunityContactId && currentOpportunityId) {
+                              const res = await fetch(
+                                `/api/employees/leads/${effectiveLeadId}/opportunities/${currentOpportunityId}/contacts`,
+                                {
+                                  method: "DELETE",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    OpportunityContactId: contact.OpportunityContactId,
+                                  }),
+                                }
+                              );
+
+                              if (!res.ok) {
+                                alert("Failed to delete contact");
+                                return;
+                              }
+                            }
+
+                            //  UI DELETE
+                            const updated = oppContacts.filter(
+                              (_, i) => i !== selectedOppContactIndex
+                            );
+
+                            setOppContacts(updated);
+                            setOppContactForm(EMPTY_OPP_CONTACT_FORM);
+                            setSelectedOppContactIndex(null);
+                            setOpportunityView("OPPORTUNITY");
+                          } catch (err) {
+                            console.error("Delete contact error:", err);
+                            alert("Unexpected error while deleting contact");
+                          }
                         }}
                       >
                         Delete Contact
                       </button>
                     )}
+
 
                     <div style={{ display: "flex", gap: 10 }}>
                       <button
@@ -2442,7 +2605,9 @@ export default function LeadDetailsPage({
 
                       <button
                         style={saveBtn}
+
                         onClick={async () => {
+                          // 1 REQUIRED FIELD VALIDATION
                           if (
                             !oppContactForm.FullName ||
                             !oppContactForm.MobilePhone ||
@@ -2452,9 +2617,18 @@ export default function LeadDetailsPage({
                             return;
                           }
 
-                          const method = oppContactForm.OpportunityContactId
-                            ? "PUT"
-                            : "POST";
+                          // 2 ADD MODE → NO OpportunityId YET
+                          // Just store contact locally
+                          if (!currentOpportunityId) {
+                            setOppContacts((prev) => [...prev, oppContactForm]);
+                            setOppContactForm(EMPTY_OPP_CONTACT_FORM);
+                            setSelectedOppContactIndex(null);
+                            setOpportunityView("OPPORTUNITY");
+                            return;
+                          }
+
+                          // 3 EDIT MODE ONLY → OpportunityId EXISTS
+                          const method = oppContactForm.OpportunityContactId ? "PUT" : "POST";
 
                           await fetch(
                             `/api/employees/leads/${effectiveLeadId}/opportunities/${currentOpportunityId}/contacts`,
@@ -2463,24 +2637,26 @@ export default function LeadDetailsPage({
                               headers: { "Content-Type": "application/json" },
                               body:
                                 method === "PUT"
-                                  ? JSON.stringify(oppContactForm) // UPDATE
-                                  : JSON.stringify([oppContactForm]), // INSERT
+                                  ? JSON.stringify(oppContactForm)
+                                  : JSON.stringify([oppContactForm]),
                             }
                           );
 
-                          // Update UI
+                          // 4 UPDATE UI STATE
                           if (selectedOppContactIndex !== null) {
                             const updated = [...oppContacts];
                             updated[selectedOppContactIndex] = oppContactForm;
                             setOppContacts(updated);
                           } else {
-                            setOppContacts([...oppContacts, oppContactForm]);
+                            setOppContacts((prev) => [...prev, oppContactForm]);
                           }
 
+                          // RESET FORM & GO BACK
                           setOppContactForm(EMPTY_OPP_CONTACT_FORM);
                           setSelectedOppContactIndex(null);
                           setOpportunityView("OPPORTUNITY");
                         }}
+
                       >
                         Save Contact
                       </button>
@@ -2491,24 +2667,26 @@ export default function LeadDetailsPage({
             </div>
 
             {/* Footer */}
-            {/* <div style={modalFooter}>
-              <button
-                style={cancelBtn}
-                onClick={() => {
-                  setShowAddOpportunity(false);
-                  setMode("add");
-                  setCurrentOpportunityId(null);
-                  resetOpportunityForm();
-                }}
-              >
-                Cancel
-              </button>
+            <div style={{ ...modalFooter, paddingLeft: 580 }}>
+              {opportunityView === "OPPORTUNITY" && (
+                <button
+                  style={cancelBtn}
+                  onClick={() => {
+                    setShowAddOpportunity(false);
+                    setMode("add");
+                    setCurrentOpportunityId(null);
+                    resetOpportunityForm();
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
               {opportunityView === "OPPORTUNITY" && (
                 <button style={saveBtn} onClick={handleSaveOpportunity}>
                   Save Opportunity
                 </button>
               )}
-            </div> */}
+            </div> 
           </div>
         </div>
       )}
@@ -2517,6 +2695,7 @@ export default function LeadDetailsPage({
 }
 
 // shared style used in early return above
+
 const backBtnStyle: React.CSSProperties = {
   padding: "8px 12px",
   borderRadius: 6,
@@ -2524,3 +2703,16 @@ const backBtnStyle: React.CSSProperties = {
   background: "#efefef",
   cursor: "pointer",
 };
+
+const oppTh: React.CSSProperties = {
+  padding: "8px 10px",
+  borderBottom: "1px solid #e5e7eb",
+  textAlign: "left",
+  fontWeight: 600,
+};
+
+const oppTd: React.CSSProperties = {
+  padding: "8px 10px",
+  borderBottom: "1px solid #f1f5f9",
+};
+

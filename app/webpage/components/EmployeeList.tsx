@@ -283,9 +283,6 @@ export default function EmployeeList({
                           key={index}
                           style={{
                             padding: "2px 0",
-                            // paddingTop: index === 0 ? 0 : 6,
-                            // paddingBottom:
-                            //   index === emp.Contacts.length - 1 ? 0 : 6,
                             borderBottom:
                               index !== emp.Contacts.length - 1
                                 ? "0.5px solid #e0e0e0"
@@ -349,7 +346,6 @@ export default function EmployeeList({
                                 color: "#6c7293",
                                 display: "flex",
                                 alignItems: "center",
-                                // margin: "6px 0 0",
                                 gap: 6,
                                 whiteSpace: "nowrap",
                                 fontWeight: 400,
@@ -382,7 +378,6 @@ export default function EmployeeList({
                               style={{
                                 fontSize: "inherit",
                                 color: "#6c7293",
-                                // marginTop: 4,
                                 display: "flex",
                                 alignItems: "center",
                                 gap: 6,
@@ -430,7 +425,6 @@ export default function EmployeeList({
                           display: "inline-block",
                           padding: "4px 10px",
                           borderRadius: 12,
-                          // backgroundColor: "#e4f2ff",
                           color: "#212529",
                           fontSize: "inherit",
                           fontWeight: 700,
@@ -457,12 +451,12 @@ export default function EmployeeList({
                       <div
                         style={{
                           fontSize: "inherit",
-                          maxWidth: "150px", // <--- adjust width to your Info column
+                          maxWidth: "150px",
                           whiteSpace: "nowrap",
                           overflow: "hidden",
-                          textOverflow: "ellipsis", // <--- shows partial text + dots (...)
+                          textOverflow: "ellipsis", 
                         }}
-                        title={emp.LeadNotes} // <--- full text on hover
+                        title={emp.LeadNotes} 
                       >
                         <span style={{ fontWeight: 700 }}>Notes: </span>
                         {emp.LeadNotes}

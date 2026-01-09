@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
 
-/* =========================
-   GET — FETCH CONTACTS
-========================= */
+
+  //  Helpers
+
+const normalizeDate = (value: any) => {
+  if (!value) return null;
+  return new Date(value).toISOString().split("T")[0];
+};
+
+
+  //  GET — FETCH CONTACTS
+
 export async function GET(
   req: Request,
   { params }: { params: { OpportunityId: string } }
@@ -20,47 +28,47 @@ export async function GET(
 
     const pool = await getPool();
 
-    const result = await pool.request().input("OpportunityId", OpportunityId)
-      .query(`
-        SELECT
-  OpportunityContactId,
-  OpportunityId,
+    const [rows] = await pool.query(
+      `
+      SELECT
+        OpportunityContactId,
+        OpportunityId,
 
-  FullName,
-  FirstName,
-  LastName,
-  PreferredName,
-  JobTitle,
-  Department,
-  SeniorityLevel,
-  Gender,
-  DateOfBirth,
-  ProfilePictureUrl,
+        FullName,
+        FirstName,
+        LastName,
+        PreferredName,
+        JobTitle,
+        Department,
+        SeniorityLevel,
+        Gender,
+        DateOfBirth,
+        ProfilePictureUrl,
 
-  CompanyName,
-  Division,
-  OfficeLocation,
-  HeadquartersLocation,
-  EmployeeSize,
-  Industry,
-  CompanyWebsite,
-  CompanyLinkedInPage,
+        CompanyName,
+        Division,
+        OfficeLocation,
+        HeadquartersLocation,
+        EmployeeSize,
+        Industry,
+        CompanyWebsite,
+        CompanyLinkedInPage,
 
-  WorkEmail,
-  PersonalEmail,
-  DirectPhone,
-  MobilePhone,
-  OfficePhone,
-  LinkedInProfileUrl
+        WorkEmail,
+        PersonalEmail,
+        DirectPhone,
+        MobilePhone,
+        OfficePhone,
+        LinkedInProfileUrl
+      FROM OpportunityContacts
+      WHERE OpportunityId = ?
+        AND IsDeleted = 0
+      ORDER BY OpportunityContactId
+      `,
+      [OpportunityId]
+    );
 
-FROM OpportunityContacts
-WHERE OpportunityId = @OpportunityId
-  AND IsDeleted = 0
-ORDER BY OpportunityContactId;
-
-      `);
-
-    return NextResponse.json(result.recordset);
+    return NextResponse.json(rows);
   } catch (error) {
     console.error("Get opportunity contacts error:", error);
     return NextResponse.json(
@@ -70,18 +78,15 @@ ORDER BY OpportunityContactId;
   }
 }
 
-/* =========================
-   POST — SAVE CONTACTS
-========================= */
+
+  //  POST — SAVE CONTACTS
+
 export async function POST(
   req: Request,
-  { params }: { params: { OpportunityId: string } } // ⚠️ lowercase
+  { params }: { params: { OpportunityId: string } }
 ) {
   try {
     const OpportunityId = Number(params.OpportunityId);
-
-    console.log("🔥 CONTACT ROUTE HIT");
-    console.log("OpportunityId param:", OpportunityId);
 
     if (!OpportunityId) {
       return NextResponse.json(
@@ -101,40 +106,7 @@ export async function POST(
 
     const pool = await getPool();
 
-    for (const c of contacts) {
-      await pool
-        .request()
-        .input("OpportunityId", OpportunityId)
-
-        .input("FullName", c.FullName || null)
-        .input("FirstName", c.FirstName || null)
-        .input("LastName", c.LastName || null)
-        .input("PreferredName", c.PreferredName || null)
-
-        .input("JobTitle", c.JobTitle || null)
-        .input("Department", c.Department || null)
-        .input("SeniorityLevel", c.SeniorityLevel || null)
-        .input("Gender", c.Gender || null)
-        .input("DateOfBirth", c.DateOfBirth || null)
-
-        .input("ProfilePictureUrl", c.ProfilePictureUrl || null)
-
-        .input("CompanyName", c.CompanyName || null)
-        .input("Division", c.Division || null)
-        .input("OfficeLocation", c.OfficeLocation || null)
-        .input("HeadquartersLocation", c.HeadquartersLocation || null)
-        .input("EmployeeSize", c.EmployeeSize || null)
-        .input("Industry", c.Industry || null)
-        .input("CompanyWebsite", c.CompanyWebsite || null)
-        .input("CompanyLinkedInPage", c.CompanyLinkedInPage || null)
-
-        .input("WorkEmail", c.WorkEmail || null)
-        .input("PersonalEmail", c.PersonalEmail || null)
-        .input("DirectPhone", c.DirectPhone || null)
-        .input("MobilePhone", c.MobilePhone || null)
-        .input("OfficePhone", c.OfficePhone || null)
-
-        .input("LinkedInProfileUrl", c.LinkedInProfileUrl || null).query(`
+    const insertQuery = `
       INSERT INTO OpportunityContacts (
         OpportunityId,
         FullName,
@@ -162,34 +134,45 @@ export async function POST(
         OfficePhone,
         LinkedInProfileUrl
       )
-      VALUES (
-        @OpportunityId,
-        @FullName,
-        @FirstName,
-        @LastName,
-        @PreferredName,
-        @JobTitle,
-        @Department,
-        @SeniorityLevel,
-        @Gender,
-        @DateOfBirth,
-        @ProfilePictureUrl,
-        @CompanyName,
-        @Division,
-        @OfficeLocation,
-        @HeadquartersLocation,
-        @EmployeeSize,
-        @Industry,
-        @CompanyWebsite,
-        @CompanyLinkedInPage,
-        @WorkEmail,
-        @PersonalEmail,
-        @DirectPhone,
-        @MobilePhone,
-        @OfficePhone,
-        @LinkedInProfileUrl
-      )
-    `);
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `;
+
+    for (const c of contacts) {
+      const values = [
+        OpportunityId,
+
+        c.FullName ?? null,
+        c.FirstName ?? null,
+        c.LastName ?? null,
+        c.PreferredName ?? null,
+
+        c.JobTitle ?? null,
+        c.Department ?? null,
+        c.SeniorityLevel ?? null,
+        c.Gender ?? null,
+        normalizeDate(c.DateOfBirth),
+
+        c.ProfilePictureUrl ?? null,
+
+        c.CompanyName ?? null,
+        c.Division ?? null,
+        c.OfficeLocation ?? null,
+        c.HeadquartersLocation ?? null,
+        c.EmployeeSize ? Number(c.EmployeeSize) : null,
+        c.Industry ?? null,
+        c.CompanyWebsite ?? null,
+        c.CompanyLinkedInPage ?? null,
+
+        c.WorkEmail ?? null,
+        c.PersonalEmail ?? null,
+        c.DirectPhone ?? null,
+        c.MobilePhone ?? null,
+        c.OfficePhone ?? null,
+
+        c.LinkedInProfileUrl ?? null
+      ];
+
+      await pool.query(insertQuery, values);
     }
 
     return NextResponse.json({ success: true });
@@ -201,6 +184,9 @@ export async function POST(
     );
   }
 }
+
+
+  //  PUT — UPDATE CONTACT
 
 export async function PUT(
   req: Request,
@@ -216,72 +202,111 @@ export async function PUT(
     );
   }
 
-  await pool
-    .request()
-    .input("OpportunityContactId", contact.OpportunityContactId)
+  await pool.query(
+    `
+    UPDATE OpportunityContacts
+    SET
+      FullName = COALESCE(?, FullName),
+      FirstName = COALESCE(?, FirstName),
+      LastName = COALESCE(?, LastName),
+      PreferredName = COALESCE(?, PreferredName),
 
-    .input("FullName", contact.FullName || null)
-    .input("FirstName", contact.FirstName || null)
-    .input("LastName", contact.LastName || null)
-    .input("PreferredName", contact.PreferredName || null)
+      JobTitle = COALESCE(?, JobTitle),
+      Department = COALESCE(?, Department),
+      SeniorityLevel = COALESCE(?, SeniorityLevel),
+      Gender = COALESCE(?, Gender),
+      DateOfBirth = COALESCE(?, DateOfBirth),
 
-    .input("JobTitle", contact.JobTitle || null)
-    .input("Department", contact.Department || null)
-    .input("SeniorityLevel", contact.SeniorityLevel || null)
-    .input("Gender", contact.Gender || null)
-    .input("DateOfBirth", contact.DateOfBirth || null)
+      ProfilePictureUrl = COALESCE(?, ProfilePictureUrl),
 
-    .input("ProfilePictureUrl", contact.ProfilePictureUrl || null)
+      CompanyName = COALESCE(?, CompanyName),
+      Division = COALESCE(?, Division),
+      OfficeLocation = COALESCE(?, OfficeLocation),
+      HeadquartersLocation = COALESCE(?, HeadquartersLocation),
+      EmployeeSize = COALESCE(?, EmployeeSize),
+      Industry = COALESCE(?, Industry),
+      CompanyWebsite = COALESCE(?, CompanyWebsite),
+      CompanyLinkedInPage = COALESCE(?, CompanyLinkedInPage),
 
-    .input("CompanyName", contact.CompanyName || null)
-    .input("Division", contact.Division || null)
-    .input("OfficeLocation", contact.OfficeLocation || null)
-    .input("HeadquartersLocation", contact.HeadquartersLocation || null)
-    .input("EmployeeSize", contact.EmployeeSize || null)
-    .input("Industry", contact.Industry || null)
-    .input("CompanyWebsite", contact.CompanyWebsite || null)
-    .input("CompanyLinkedInPage", contact.CompanyLinkedInPage || null)
+      WorkEmail = COALESCE(?, WorkEmail),
+      PersonalEmail = COALESCE(?, PersonalEmail),
+      DirectPhone = COALESCE(?, DirectPhone),
+      MobilePhone = COALESCE(?, MobilePhone),
+      OfficePhone = COALESCE(?, OfficePhone),
 
-    .input("WorkEmail", contact.WorkEmail || null)
-    .input("PersonalEmail", contact.PersonalEmail || null)
-    .input("DirectPhone", contact.DirectPhone || null)
-    .input("MobilePhone", contact.MobilePhone || null)
-    .input("OfficePhone", contact.OfficePhone || null)
+      LinkedInProfileUrl = COALESCE(?, LinkedInProfileUrl)
+    WHERE OpportunityContactId = ?
+    `,
+    [
+      contact.FullName ?? null,
+      contact.FirstName ?? null,
+      contact.LastName ?? null,
+      contact.PreferredName ?? null,
 
-    .input("LinkedInProfileUrl", contact.LinkedInProfileUrl || null).query(`
-  UPDATE OpportunityContacts
-  SET
-    FullName = COALESCE(@FullName, FullName),
-    FirstName = COALESCE(@FirstName, FirstName),
-    LastName = COALESCE(@LastName, LastName),
-    PreferredName = COALESCE(@PreferredName, PreferredName),
+      contact.JobTitle ?? null,
+      contact.Department ?? null,
+      contact.SeniorityLevel ?? null,
+      contact.Gender ?? null,
+      normalizeDate(contact.DateOfBirth),
 
-    JobTitle = COALESCE(@JobTitle, JobTitle),
-    Department = COALESCE(@Department, Department),
-    SeniorityLevel = COALESCE(@SeniorityLevel, SeniorityLevel),
-    Gender = COALESCE(@Gender, Gender),
-    DateOfBirth = COALESCE(@DateOfBirth, DateOfBirth),
+      contact.ProfilePictureUrl ?? null,
 
-    ProfilePictureUrl = COALESCE(@ProfilePictureUrl, ProfilePictureUrl),
+      contact.CompanyName ?? null,
+      contact.Division ?? null,
+      contact.OfficeLocation ?? null,
+      contact.HeadquartersLocation ?? null,
+      contact.EmployeeSize ? Number(contact.EmployeeSize) : null,
+      contact.Industry ?? null,
+      contact.CompanyWebsite ?? null,
+      contact.CompanyLinkedInPage ?? null,
 
-    CompanyName = COALESCE(@CompanyName, CompanyName),
-    Division = COALESCE(@Division, Division),
-    OfficeLocation = COALESCE(@OfficeLocation, OfficeLocation),
-    HeadquartersLocation = COALESCE(@HeadquartersLocation, HeadquartersLocation),
-    EmployeeSize = COALESCE(@EmployeeSize, EmployeeSize),
-    Industry = COALESCE(@Industry, Industry),
-    CompanyWebsite = COALESCE(@CompanyWebsite, CompanyWebsite),
-    CompanyLinkedInPage = COALESCE(@CompanyLinkedInPage, CompanyLinkedInPage),
+      contact.WorkEmail ?? null,
+      contact.PersonalEmail ?? null,
+      contact.DirectPhone ?? null,
+      contact.MobilePhone ?? null,
+      contact.OfficePhone ?? null,
 
-    WorkEmail = COALESCE(@WorkEmail, WorkEmail),
-    PersonalEmail = COALESCE(@PersonalEmail, PersonalEmail),
-    DirectPhone = COALESCE(@DirectPhone, DirectPhone),
-    MobilePhone = COALESCE(@MobilePhone, MobilePhone),
-    OfficePhone = COALESCE(@OfficePhone, OfficePhone),
-
-    LinkedInProfileUrl = COALESCE(@LinkedInProfileUrl, LinkedInProfileUrl)
-  WHERE OpportunityContactId = @OpportunityContactId
-`);
+      contact.LinkedInProfileUrl ?? null,
+      contact.OpportunityContactId
+    ]
+  );
 
   return NextResponse.json({ success: true });
+}
+
+
+  //  DELETE — SOFT DELETE CONTACT
+
+export async function DELETE(
+  req: Request
+) {
+  try {
+    const { OpportunityContactId } = await req.json();
+
+    if (!OpportunityContactId) {
+      return NextResponse.json(
+        { error: "OpportunityContactId is required" },
+        { status: 400 }
+      );
+    }
+
+    const pool = await getPool();
+
+    await pool.query(
+      `
+      UPDATE OpportunityContacts
+      SET IsDeleted = 1
+      WHERE OpportunityContactId = ?
+      `,
+      [OpportunityContactId]
+    );
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Delete Opportunity Contact Error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete contact" },
+      { status: 500 }
+    );
+  }
 }

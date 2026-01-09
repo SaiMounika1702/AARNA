@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
-import { getPool } from "../../../../lib/db";
- 
+import { getPool } from "../../../../config/db";
+
+
+  //  GET — FETCH LEADS
+
 export async function GET() {
   try {
     const pool = await getPool();
- 
-    const result = await pool.request().query(`
+
+    const [rows]: any = await pool.query(`
       SELECT
         l.LeadId,
         l.CompanyName,
@@ -19,8 +22,8 @@ export async function GET() {
         lc.ContactEmail,
         lc.ContactPhone,
         cr.Role AS ContactRoleName,
-        u.UserName AS OwnerName
-      , at.AccountTypeId,
+        u.UserName AS OwnerName,
+        at.AccountTypeId,
         at.Name AS AccountTypeName
       FROM Leads l
       LEFT JOIN LeadStatuses ls
@@ -29,17 +32,16 @@ export async function GET() {
         ON lc.LeadId = l.LeadId
       LEFT JOIN ContactRoles cr
         ON lc.ContactRoleId = cr.RoleId
-      LEFT JOIN dbo.Users u
+      LEFT JOIN Users u
         ON l.OwnerId = u.UserId
-      LEFT JOIN dbo.AccountTypes at
+      LEFT JOIN AccountTypes at
         ON l.AccountTypeId = at.AccountTypeId
       WHERE (at.Name IS NULL OR at.Name NOT IN ('Prospect','Account'))
     `);
- 
-    const rows = result.recordset;
+
     const grouped: any = {};
- 
-    rows.forEach((row) => {
+
+    rows.forEach((row: any) => {
       if (!grouped[row.LeadId]) {
         grouped[row.LeadId] = {
           LeadId: row.LeadId,
@@ -50,11 +52,10 @@ export async function GET() {
           LeadNotes: row.LeadNotes,
           StatusName: row.StatusName,
           OwnerName: row.OwnerName,
-          Contacts: []
+          Contacts: [],
         };
       }
- 
-      // Push contact only if present
+
       if (row.ContactName || row.ContactEmail || row.ContactPhone) {
         grouped[row.LeadId].Contacts.push({
           ContactName: row.ContactName,
@@ -65,11 +66,8 @@ export async function GET() {
         });
       }
     });
- 
-    // Convert object → array
-    const finalResult = Object.values(grouped);
- 
-    return NextResponse.json(finalResult);
+
+    return NextResponse.json(Object.values(grouped));
   } catch (err) {
     console.error("Error fetching leads:", err);
     return NextResponse.json(
@@ -78,10 +76,16 @@ export async function GET() {
     );
   }
 }
+
+
+  //  POST — CREATE LEAD
+
 export async function POST(req: Request) {
+  let conn: any;
+
   try {
     const body = await req.json();
- 
+
     const {
       CompanyName,
       CompanyLocation,
@@ -95,141 +99,157 @@ export async function POST(req: Request) {
       ContactPhone,
       ContactTitle,
       ContactRoleName,
-      AddReminder
+      AddReminder,
     } = body;
- 
+
     const pool = await getPool();
- 
-    // 1. Get StatusId
-    const statusResult = await pool
-      .request()
-      .input("StatusName", StatusName)
-      .query(`SELECT StatusId FROM LeadStatuses WHERE StatusName = @StatusName`);
- 
-    const StatusId = statusResult.recordset[0]?.StatusId || 1;
- 
-    // 2. Get OwnerId
-    const ownerResult = await pool
-      .request()
-      .input("OwnerName", OwnerName)
-      .query(`SELECT UserId FROM dbo.Users WHERE UserName = @OwnerName`);
- 
-    const OwnerId = ownerResult.recordset[0]?.UserId || null;
- 
-    // 3. Insert Lead
-    const leadInsert = await pool
-      .request()
-      .input("CompanyName", CompanyName)
-      .input("CompanyLocation", CompanyLocation)
-      .input("LeadSource", LeadSource)
-      .input("LeadDate", LeadDate)
-      .input("LeadNotes", Notes)
-      .input("StatusId", StatusId)
-      .input("OwnerId", OwnerId)
-      .query(
-        `INSERT INTO Leads
-          (CompanyName, CompanyLocation, LeadSource, LeadDate, LeadNotes, StatusId, OwnerId)
-        OUTPUT INSERTED.LeadId
-        VALUES (@CompanyName, @CompanyLocation, @LeadSource, @LeadDate, @LeadNotes, @StatusId, @OwnerId)`
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+
+    /* 1 Get StatusId */
+    const [statusRows]: any = await conn.query(
+      `SELECT StatusId FROM LeadStatuses WHERE StatusName = ?`,
+      [StatusName]
+    );
+    const StatusId = statusRows[0]?.StatusId ?? 1;
+
+    /* 2 Get OwnerId */
+    const [ownerRows]: any = await conn.query(
+      `SELECT UserId FROM Users WHERE UserName = ?`,
+      [OwnerName]
+    );
+    const OwnerId = ownerRows[0]?.UserId ?? null;
+
+    /* 3 Insert Lead */
+    const [leadInsert]: any = await conn.query(
+      `
+      INSERT INTO Leads
+        (CompanyName, CompanyLocation, LeadSource, LeadDate, LeadNotes, StatusId, OwnerId)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        CompanyName,
+        CompanyLocation,
+        LeadSource,
+        LeadDate,
+        Notes,
+        StatusId,
+        OwnerId,
+      ]
+    );
+
+    const LeadId = leadInsert.insertId;
+
+    /* 4 Insert Contact (STRICT) */
+    if (ContactName || ContactEmail || ContactPhone) {
+      if (!ContactRoleName) {
+        await conn.rollback();
+        return NextResponse.json(
+          { error: "Contact role is required" },
+          { status: 400 }
+        );
+      }
+
+      const [roleRows]: any = await conn.query(
+        `SELECT RoleId FROM ContactRoles WHERE Role = ?`,
+        [ContactRoleName]
       );
- 
-    const LeadId = leadInsert.recordset[0].LeadId;
- 
-    // ---- INSERT CONTACT (STRICT) ----
-if (ContactName || ContactEmail || ContactPhone) {
- 
-  if (!ContactRoleName) {
-    return NextResponse.json(
-      { error: "Contact role is required" },
-      { status: 400 }
-    );
-  }
- 
-  const roleResult = await pool
-    .request()
-    .input("Role", ContactRoleName)
-    .query(`
-      SELECT RoleId
-      FROM ContactRoles
-      WHERE Role = @Role
-    `);
- 
-  if (!roleResult.recordset.length) {
-    return NextResponse.json(
-      { error: "Invalid Contact Role" },
-      { status: 400 }
-    );
-  }
- 
-  const ContactRoleId = roleResult.recordset[0].RoleId;
- 
-  await pool
-    .request()
-    .input("LeadId", LeadId)
-    .input("ContactName", ContactName)
-    .input("ContactEmail", ContactEmail)
-    .input("ContactPhone", ContactPhone)
-    .input("ContactTitle", ContactTitle)
-    .input("ContactRoleId", ContactRoleId)
-    .query(`
-      INSERT INTO LeadContacts
-      (LeadId, ContactName, ContactEmail, ContactPhone, ContactTitle, ContactRoleId)
-      VALUES
-      (@LeadId, @ContactName, @ContactEmail, @ContactPhone, @ContactTitle, @ContactRoleId)
-    `);
-}
- 
-    // 5. Optional Reminder
-    if (AddReminder) {
-      await pool.request().input("LeadId", LeadId).query(`
-        INSERT INTO Reminders (LeadId, ReminderDate)
-        VALUES (@LeadId, GETDATE())
-      `);
+
+      if (!roleRows.length) {
+        await conn.rollback();
+        return NextResponse.json(
+          { error: "Invalid Contact Role" },
+          { status: 400 }
+        );
+      }
+
+      const ContactRoleId = roleRows[0].RoleId;
+
+      await conn.query(
+        `
+        INSERT INTO LeadContacts
+          (LeadId, ContactName, ContactEmail, ContactPhone, ContactTitle, ContactRoleId)
+        VALUES (?, ?, ?, ?, ?, ?)
+        `,
+        [
+          LeadId,
+          ContactName,
+          ContactEmail,
+          ContactPhone,
+          ContactTitle,
+          ContactRoleId,
+        ]
+      );
     }
- 
+
+    /* 5 Optional Reminder */
+    if (AddReminder) {
+      await conn.query(
+        `
+        INSERT INTO Reminders (LeadId, ReminderDate)
+        VALUES (?, NOW())
+        `,
+        [LeadId]
+      );
+    }
+
+    await conn.commit();
+
     return NextResponse.json(
       { message: "Lead created successfully", LeadId },
       { status: 200 }
     );
   } catch (err: any) {
+    if (conn) await conn.rollback();
     console.error("Error creating lead:", err);
     return NextResponse.json(
       { error: "Failed to create lead", details: err.message },
       { status: 500 }
     );
+  } finally {
+    if (conn) conn.release();
   }
 }
+
+
+  //  DELETE — DELETE LEAD
+
 export async function DELETE(req: Request) {
+  let conn: any;
+
   try {
     const { searchParams } = new URL(req.url);
-    const leadId = searchParams.get("leadId");
- 
-    if (!leadId) {
+    const leadId = Number(searchParams.get("leadId"));
+
+    if (isNaN(leadId)) {
       return NextResponse.json(
         { error: "LeadId is required" },
         { status: 400 }
       );
     }
- 
+
     const pool = await getPool();
- 
-    // IMPORTANT: delete child records first
-    await pool.request().input("LeadId", leadId).query(`
-      DELETE FROM LeadContacts WHERE LeadId = @LeadId;
-      DELETE FROM LeadActivities WHERE LeadId = @LeadId;
-      DELETE FROM LeadReminders WHERE LeadId = @LeadId;
-      DELETE FROM Opportunities WHERE LeadId = @LeadId;
-      DELETE FROM Leads WHERE LeadId = @LeadId;
-    `);
- 
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+
+    // Delete child records first
+    await conn.query(`DELETE FROM LeadContacts WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM LeadActivities WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM LeadReminders WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM Opportunities WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM Leads WHERE LeadId = ?`, [leadId]);
+
+    await conn.commit();
+
     return NextResponse.json({ message: "Lead deleted successfully" });
   } catch (err) {
+    if (conn) await conn.rollback();
     console.error("Delete lead error:", err);
     return NextResponse.json(
       { error: "Failed to delete lead" },
       { status: 500 }
     );
+  } finally {
+    if (conn) conn.release();
   }
 }
- 
- 

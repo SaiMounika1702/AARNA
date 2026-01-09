@@ -99,7 +99,7 @@ export default function HelloPage(): JSX.Element {
       if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
 
       const data: Employee[] = await res.json();
-      dispatch(setEmployees(data));
+      // dispatch(setEmployees(data));
       setEmployeesLocal(data);
     } catch (err: any) {
       console.error("Error fetching leads:", err);
@@ -119,7 +119,7 @@ export default function HelloPage(): JSX.Element {
       if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
 
       const data: Employee[] = await res.json();
-      dispatch(setEmployees(data));
+      // dispatch(setEmployees(data));
       setEmployeesLocal(data);
     } catch (err: any) {
       console.error("Error fetching prospects:", err);
@@ -139,7 +139,7 @@ export default function HelloPage(): JSX.Element {
       if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
 
       const data: Employee[] = await res.json();
-      dispatch(setEmployees(data));
+      // dispatch(setEmployees(data));
       setEmployeesLocal(data);
     } catch (err: any) {
       console.error("Error fetching prospects:", err);
@@ -162,7 +162,7 @@ export default function HelloPage(): JSX.Element {
         return;
       }
 
-      // ✅ Update UI only (this is enough)
+      // Update UI only
       setEmployeesLocal((prev) =>
         prev ? prev.filter((l) => l.LeadId !== leadId) : prev
       );
@@ -172,7 +172,7 @@ export default function HelloPage(): JSX.Element {
     }
   };
 
-  // ---- TAB HANDLER (single function) ----
+  // TAB HANDLER 
 
   async function handleTab(tab: TabKey) {
     setActiveTab(tab);
@@ -184,7 +184,6 @@ export default function HelloPage(): JSX.Element {
     } else if (tab === "Account") {
       await fetchAccountList();
     }
-    // "Account" & others can get their own fetch later
   }
 
   function handleLogout() {
@@ -274,9 +273,8 @@ export default function HelloPage(): JSX.Element {
           <LeadDetailsPage
             leadId={selectedLeadId}
             origin={selectedLeadOrigin ?? "leads"}
-            // when back is clicked in details, return to the origin tab
+            
             onBack={() => setActiveTab(selectedLeadOrigin ?? "leads")}
-            // on edit — route to the appropriate add/edit page based on origin
             onEdit={(id?: string | number | null) => {
               if (id != null) setSelectedLeadId(id);
               setActiveTab("editLead");

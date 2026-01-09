@@ -1,19 +1,22 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
 
 export async function GET() {
   try {
     const pool = await getPool();
 
-    // 1️⃣ Total leads (NO CHANGE)
-    const totalResult = await pool.request().query(`
+  
+      //  1 Total Leads
+  
+    const [totalRows]: any = await pool.query(`
       SELECT COUNT(LeadId) AS totalLeads
       FROM Leads
     `);
 
-    /* --------------------------------------------------
-       COMMON CTE: Latest Activity per Lead
-       -------------------------------------------------- */
+   
+      //  Latest Activity per Lead
+     
+   
     const latestActivityCTE = `
       WITH LatestActivity AS (
         SELECT
@@ -27,8 +30,10 @@ export async function GET() {
       )
     `;
 
-    // 2️⃣ Status-wise counts (STATUS CARDS)
-    const statusResult = await pool.request().query(`
+   
+      //  2 Status-wise Counts
+    
+    const [statusCounts]: any = await pool.query(`
       ${latestActivityCTE}
       SELECT
         COALESCE(la.StatusId, l.StatusId) AS StatusId,
@@ -41,29 +46,32 @@ export async function GET() {
       ORDER BY StatusId
     `);
 
-    // 3️⃣ Leads by Status (BAR CHART)
-    const leadsByStatusResult = await pool.request().query(`
+    
+      //  3 Leads by Status (BAR CHART)
+  
+    const [leadsByStatus]: any = await pool.query(`
       ${latestActivityCTE}
       SELECT
         ls.StatusName,
         COUNT(l.LeadId) AS count
-        FROM LeadStatuses ls
-        LEFT JOIN Leads l
+      FROM LeadStatuses ls
+      LEFT JOIN Leads l
         ON ls.StatusId = (
-      SELECT COALESCE(la.StatusId, l2.StatusId)
-      FROM Leads l2
-      LEFT JOIN LatestActivity la
-      ON la.LeadId = l2.LeadId
-      AND la.rn = 1
-      WHERE l2.LeadId = l.LeadId
-      )
+          SELECT COALESCE(la.StatusId, l2.StatusId)
+          FROM Leads l2
+          LEFT JOIN LatestActivity la
+            ON la.LeadId = l2.LeadId
+            AND la.rn = 1
+          WHERE l2.LeadId = l.LeadId
+        )
       GROUP BY ls.StatusName, ls.SortOrder
-      ORDER BY ls.SortOrder;
-
+      ORDER BY ls.SortOrder
     `);
 
-    // 4️⃣ Leads by Owner (NO CHANGE)
-    const leadsByOwnerResult = await pool.request().query(`
+    
+      //  4 Leads by Owner
+ 
+    const [leadsByOwner]: any = await pool.query(`
       SELECT
         u.UserName AS OwnerName,
         COUNT(l.LeadId) AS count
@@ -74,10 +82,12 @@ export async function GET() {
       ORDER BY count DESC
     `);
 
-    // 5️⃣ Monthly trends by owner (NO CHANGE)
-    const monthlyTrendsResult = await pool.request().query(`
+   
+      //  5 Monthly Trends by Owner
+ 
+    const [monthlyTrends]: any = await pool.query(`
       SELECT
-        FORMAT(l.LeadDate, 'MMM yyyy') AS MonthYear,
+        DATE_FORMAT(l.LeadDate, '%b %Y') AS MonthYear,
         YEAR(l.LeadDate) AS YearNum,
         MONTH(l.LeadDate) AS MonthNum,
         u.UserName AS OwnerName,
@@ -86,7 +96,7 @@ export async function GET() {
       INNER JOIN Users u
         ON l.OwnerId = u.UserId
       GROUP BY
-        FORMAT(l.LeadDate, 'MMM yyyy'),
+        DATE_FORMAT(l.LeadDate, '%b %Y'),
         YEAR(l.LeadDate),
         MONTH(l.LeadDate),
         u.UserName
@@ -95,15 +105,18 @@ export async function GET() {
         MonthNum
     `);
 
+  
+      //  RESPONSE
+    
     return NextResponse.json({
-      totalLeads: totalResult.recordset[0].totalLeads,
-      statusCounts: statusResult.recordset, // ✅ activity-aware
-      leadsByStatus: leadsByStatusResult.recordset, // ✅ activity-aware
-      leadsByOwner: leadsByOwnerResult.recordset,
-      monthlyTrends: monthlyTrendsResult.recordset,
+      totalLeads: totalRows[0]?.totalLeads ?? 0,
+      statusCounts,
+      leadsByStatus,
+      leadsByOwner,
+      monthlyTrends,
     });
   } catch (error) {
-    console.error(error);
+    console.error("DASHBOARD ROUTE ERROR:", error);
     return NextResponse.json(
       { error: "Failed to fetch dashboard data" },
       { status: 500 }

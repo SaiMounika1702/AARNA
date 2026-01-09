@@ -1,22 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
-import sql from "mssql";
- 
+import { getPool } from "@/config/db";
+
+
+  //  POST → CREATE REMINDER
+
 export async function POST(
   req: NextRequest,
   { params }: { params: { leadID: string } }
 ) {
   try {
     const { ReminderDate, Notes, Status, Notification } = await req.json();
- 
-    // ✅ Validation
+
+    /* Validation */
     if (!ReminderDate || !Notes?.trim()) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
       );
     }
- 
+
     const leadId = Number(params.leadID);
     if (isNaN(leadId)) {
       return NextResponse.json(
@@ -24,61 +26,65 @@ export async function POST(
         { status: 400 }
       );
     }
- 
+
     const pool = await getPool();
- 
-    // ✅ Insert into LeadReminders (REAL INSERT)
-    const insertResult = await pool
-      .request()
-      .input("LeadId", sql.Int, leadId)
-      .input("ReminderDate", sql.DateTime, new Date(ReminderDate))
-      .input("ReminderNote", sql.VarChar, Notes)
-      .input("Status", sql.VarChar, Status || "Pending")
-      .input("NotificationChannels", sql.VarChar, Notification || "Email")
-      .query(`
-        INSERT INTO LeadReminders
-        (
-          LeadId,
-          ReminderDate,
-          ReminderNote,
-          Status,
-          NotificationChannels,
-          CreatedAt
-        )
-        OUTPUT
-          INSERTED.ReminderId,
-          INSERTED.ReminderDate,
-          INSERTED.ReminderNote,
-          INSERTED.Status,
-          INSERTED.NotificationChannels
-        VALUES
-        (
-          @LeadId,
-          @ReminderDate,
-          @ReminderNote,
-          @Status,
-          @NotificationChannels,
-          GETDATE()
-        )
-      `);
- 
-    // ✅ Send clean response to UI
+
+    /* Insert Reminder */
+    const [insertResult]: any = await pool.execute(
+      `
+      INSERT INTO LeadReminders
+      (
+        LeadId,
+        ReminderDate,
+        ReminderNote,
+        Status,
+        NotificationChannels,
+        CreatedAt
+      )
+      VALUES (?, ?, ?, ?, ?, NOW())
+      `,
+      [
+        leadId,
+        new Date(ReminderDate),
+        Notes,
+        Status || "Pending",
+        Notification || "Email",
+      ]
+    );
+
+    /* Fetch inserted row (MySQL replacement for OUTPUT INSERTED) */
+    const [rows]: any = await pool.execute(
+      `
+      SELECT
+        ReminderId,
+        DATE_FORMAT(ReminderDate, '%Y-%m-%d') AS ReminderDate,
+        ReminderNote,
+        Status,
+        NotificationChannels
+      FROM LeadReminders
+      WHERE ReminderId = ?
+      `,
+      [insertResult.insertId]
+    );
+
     return NextResponse.json({
-      ReminderId: insertResult.recordset[0].ReminderId,
-      ReminderDate: insertResult.recordset[0].ReminderDate,
-      Notes: insertResult.recordset[0].ReminderNote,
-      Status: insertResult.recordset[0].Status,
-      Notification: insertResult.recordset[0].NotificationChannels
+      ReminderId: rows[0].ReminderId,
+      ReminderDate: rows[0].ReminderDate,
+      Notes: rows[0].ReminderNote,
+      Status: rows[0].Status,
+      Notification: rows[0].NotificationChannels,
     });
- 
   } catch (error) {
-    console.error("Reminder API error:", error);
+    console.error("Reminder POST error:", error);
     return NextResponse.json(
       { error: "Reminder save failed" },
       { status: 500 }
     );
   }
 }
+
+
+  //  PUT → UPDATE REMINDER
 
 export async function PUT(
   req: NextRequest,
@@ -92,33 +98,35 @@ export async function PUT(
       Status,
       Notification,
     } = await req.json();
- 
+
     if (!ReminderId) {
       return NextResponse.json(
         { error: "ReminderId is required" },
         { status: 400 }
       );
     }
- 
+
     const pool = await getPool();
- 
-    await pool
-      .request()
-      .input("ReminderId", sql.Int, ReminderId)
-      .input("ReminderDate", sql.Date, ReminderDate)
-      .input("Notes", sql.VarChar, Notes)
-      .input("Status", sql.VarChar, Status)
-      .input("Notification", sql.VarChar, Notification)
-      .query(`
-        UPDATE LeadReminders
-        SET
-          ReminderDate = @ReminderDate,
-          ReminderNote = @Notes,
-          Status = @Status,
-          NotificationChannels = @Notification
-        WHERE ReminderId = @ReminderId
-      `);
- 
+
+    await pool.execute(
+      `
+      UPDATE LeadReminders
+      SET
+        ReminderDate = ?,
+        ReminderNote = ?,
+        Status = ?,
+        NotificationChannels = ?
+      WHERE ReminderId = ?
+      `,
+      [
+        new Date(ReminderDate),
+        Notes,
+        Status,
+        Notification,
+        ReminderId,
+      ]
+    );
+
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Reminder PUT error:", error);
@@ -128,6 +136,3 @@ export async function PUT(
     );
   }
 }
- 
- 
- 

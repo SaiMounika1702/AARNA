@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
 
 export async function POST(
   req: Request,
@@ -7,7 +7,7 @@ export async function POST(
 ) {
   const leadId = Number(params.leadID);
 
-  if (!leadId) {
+  if (isNaN(leadId)) {
     return NextResponse.json(
       { error: "Invalid LeadId" },
       { status: 400 }
@@ -15,26 +15,31 @@ export async function POST(
   }
 
   const pool = await getPool();
-  const tx = pool.transaction();
+  let conn: any;
 
   try {
-    await tx.begin();
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
 
-    // 1️⃣ Get current account type
-    const currentTypeResult = await tx
-      .request()
-      .input("LeadId", leadId)
-      .query(`
-        SELECT at.Name
-        FROM Leads l
-        LEFT JOIN AccountTypes at
-          ON l.AccountTypeId = at.AccountTypeId
-        WHERE l.LeadId = @LeadId
-      `);
+   
+      //  1 Get current account type
+    
+    const [currentTypeRows]: any = await conn.query(
+      `
+      SELECT at.Name
+      FROM Leads l
+      LEFT JOIN AccountTypes at
+        ON l.AccountTypeId = at.AccountTypeId
+      WHERE l.LeadId = ?
+      `,
+      [leadId]
+    );
 
-    const currentType = currentTypeResult.recordset[0]?.Name ?? "Lead";
+    const currentType = currentTypeRows[0]?.Name ?? "Lead";
 
-    // 2️⃣ Determine next stage
+
+      //  2 Determine next stage
+
     const NEXT_STAGE: Record<string, string> = {
       Lead: "Prospect",
       Prospect: "Account",
@@ -44,41 +49,44 @@ export async function POST(
     const targetType = NEXT_STAGE[currentType];
 
     if (!targetType) {
-      await tx.rollback();
+      await conn.rollback();
       return NextResponse.json(
         { error: "No further conversion possible" },
         { status: 400 }
       );
     }
 
-    // 3️⃣ Get AccountTypeId
-    const typeResult = await tx
-      .request()
-      .input("Name", targetType)
-      .query(`
-        SELECT AccountTypeId
-        FROM AccountTypes
-        WHERE Name = @Name
-      `);
 
-    if (!typeResult.recordset.length) {
+      //  3 Get AccountTypeId for target stage
+    
+    const [typeRows]: any = await conn.query(
+      `
+      SELECT AccountTypeId
+      FROM AccountTypes
+      WHERE Name = ?
+      `,
+      [targetType]
+    );
+
+    if (!typeRows.length) {
       throw new Error("Target AccountType not found");
     }
 
-    const accountTypeId = typeResult.recordset[0].AccountTypeId;
+    const accountTypeId = typeRows[0].AccountTypeId;
 
-    // 4️⃣ Update lead
-    await tx
-      .request()
-      .input("LeadId", leadId)
-      .input("AccountTypeId", accountTypeId)
-      .query(`
-        UPDATE Leads
-        SET AccountTypeId = @AccountTypeId
-        WHERE LeadId = @LeadId
-      `);
+    
+      //  4 Update Lead
+  
+    await conn.query(
+      `
+      UPDATE Leads
+      SET AccountTypeId = ?
+      WHERE LeadId = ?
+      `,
+      [accountTypeId, leadId]
+    );
 
-    await tx.commit();
+    await conn.commit();
 
     return NextResponse.json({
       message: "Converted successfully",
@@ -86,12 +94,14 @@ export async function POST(
       to: targetType,
     });
   } catch (err: any) {
-    await tx.rollback();
+    if (conn) await conn.rollback();
     console.error("Convert error:", err);
 
     return NextResponse.json(
       { error: err.message || "Conversion failed" },
       { status: 500 }
     );
+  } finally {
+    if (conn) conn.release();
   }
 }

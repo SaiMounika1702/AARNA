@@ -475,7 +475,7 @@ export default function AddLeadPage({
                 checked={form.AddReminder}
                 onChange={handleChange}
               />
-               Add Reminder
+              Add Reminder
             </label>
 
             {/* 🔔 Scheduler UI */}

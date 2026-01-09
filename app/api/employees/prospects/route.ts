@@ -1,14 +1,14 @@
-// app/api/leads/prospects/route.ts
- 
 import { NextResponse } from "next/server";
-import { getPool } from "../../../../lib/db";
- 
- 
+import { getPool } from "../../../../config/db";
+
+
+  //  GET — FETCH PROSPECT LEADS
+
 export async function GET() {
   try {
     const pool = await getPool();
- 
-    const result = await pool.request().query(`
+
+    const [rows]: any = await pool.query(`
       SELECT
         l.LeadId,
         l.CompanyName,
@@ -32,17 +32,16 @@ export async function GET() {
         ON lc.LeadId = l.LeadId
       LEFT JOIN ContactRoles cr
         ON lc.ContactRoleId = cr.RoleId
-      LEFT JOIN dbo.Users u
+      LEFT JOIN Users u
         ON l.OwnerId = u.UserId
-      LEFT JOIN dbo.AccountTypes at
-        ON l.AccountTypeId = at.AccountTypeId  
-      WHERE at.Name = 'Prospect'  
+      LEFT JOIN AccountTypes at
+        ON l.AccountTypeId = at.AccountTypeId
+      WHERE at.Name = 'Prospect'
     `);
- 
-    const rows = result.recordset;
+
     const grouped: any = {};
- 
-    rows.forEach((row) => {
+
+    rows.forEach((row: any) => {
       if (!grouped[row.LeadId]) {
         grouped[row.LeadId] = {
           LeadId: row.LeadId,
@@ -55,10 +54,10 @@ export async function GET() {
           OwnerName: row.OwnerName,
           AccountTypeId: row.AccountTypeId,
           Name: row.Name,
-          Contacts: []
+          Contacts: [],
         };
       }
- 
+
       // Push contact only if present
       if (row.ContactName || row.ContactEmail || row.ContactPhone) {
         grouped[row.LeadId].Contacts.push({
@@ -70,10 +69,8 @@ export async function GET() {
         });
       }
     });
- 
-    const finalResult = Object.values(grouped);
- 
-    return NextResponse.json(finalResult);
+
+    return NextResponse.json(Object.values(grouped));
   } catch (err) {
     console.error("Error fetching prospect leads:", err);
     return NextResponse.json(
@@ -82,11 +79,16 @@ export async function GET() {
     );
   }
 }
- 
+
+
+  //  POST — CREATE PROSPECT
+
 export async function POST(req: Request) {
+  let conn: any;
+
   try {
     const body = await req.json();
- 
+
     const {
       CompanyName,
       CompanyLocation,
@@ -102,103 +104,120 @@ export async function POST(req: Request) {
       ContactRoleName,
       AddReminder,
     } = body;
- 
+
     const pool = await getPool();
- 
-    // 1. Get StatusId
-    const statusResult = await pool
-      .request()
-      .input("StatusName", StatusName)
-      .query(`SELECT StatusId FROM LeadStatuses WHERE StatusName = @StatusName`);
- 
-    const StatusId = statusResult.recordset[0]?.StatusId || 1;
- 
-    // 2. Get OwnerId
-    const ownerResult = await pool
-      .request()
-      .input("OwnerName", OwnerName)
-      .query(`SELECT UserId FROM dbo.Users WHERE UserName = @OwnerName`);
- 
-    const OwnerId = ownerResult.recordset[0]?.UserId || null;
- 
-    // 3. Get AccountTypeId for 'Prospect'
-    const atResult = await pool
-      .request()
-      .input("AccountTypeName", "Prospect")
-      .query(`SELECT AccountTypeId FROM dbo.AccountTypes WHERE Name = @AccountTypeName`);
- 
-    const AccountTypeId = atResult.recordset[0]?.AccountTypeId || null;
- 
-    // 4. Insert Lead (include AccountTypeId)
-    const leadInsert = await pool
-      .request()
-      .input("CompanyName", CompanyName)
-      .input("CompanyLocation", CompanyLocation)
-      .input("LeadSource", LeadSource)
-      .input("LeadDate", LeadDate)
-      .input("LeadNotes", Notes)
-      .input("StatusId", StatusId)
-      .input("OwnerId", OwnerId)
-      .input("AccountTypeId", AccountTypeId)
-      .query(
-        `INSERT INTO Leads
-          (CompanyName, CompanyLocation, LeadSource, LeadDate, LeadNotes, StatusId, OwnerId, AccountTypeId)
-        OUTPUT INSERTED.LeadId
-        VALUES (@CompanyName, @CompanyLocation, @LeadSource, @LeadDate, @LeadNotes, @StatusId, @OwnerId, @AccountTypeId)`
-      );
- 
-    const LeadId = leadInsert.recordset[0].LeadId;
- 
-    // ---- INSERT CONTACT (STRICT) ----
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+
+    /* 1 Get StatusId */
+    const [statusRows]: any = await conn.query(
+      `SELECT StatusId FROM LeadStatuses WHERE StatusName = ?`,
+      [StatusName]
+    );
+    const StatusId = statusRows[0]?.StatusId ?? 1;
+
+    /* 2 Get OwnerId */
+    const [ownerRows]: any = await conn.query(
+      `SELECT UserId FROM Users WHERE UserName = ?`,
+      [OwnerName]
+    );
+    const OwnerId = ownerRows[0]?.UserId ?? null;
+
+    /* 3 Get AccountTypeId for 'Prospect' */
+    const [atRows]: any = await conn.query(
+      `SELECT AccountTypeId FROM AccountTypes WHERE Name = ?`,
+      ["Prospect"]
+    );
+    const AccountTypeId = atRows[0]?.AccountTypeId ?? null;
+
+    /* 4 Insert Lead */
+    const [leadInsert]: any = await conn.query(
+      `
+      INSERT INTO Leads
+        (CompanyName, CompanyLocation, LeadSource, LeadDate, LeadNotes, StatusId, OwnerId, AccountTypeId)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        CompanyName,
+        CompanyLocation,
+        LeadSource,
+        LeadDate,
+        Notes,
+        StatusId,
+        OwnerId,
+        AccountTypeId,
+      ]
+    );
+
+    const LeadId = leadInsert.insertId;
+
+    /* 5 Insert Contact (STRICT) */
     if (ContactName || ContactEmail || ContactPhone) {
       if (!ContactRoleName) {
-        return NextResponse.json({ error: "Contact role is required" }, { status: 400 });
+        await conn.rollback();
+        return NextResponse.json(
+          { error: "Contact role is required" },
+          { status: 400 }
+        );
       }
- 
-      const roleResult = await pool
-        .request()
-        .input("Role", ContactRoleName)
-        .query(`
-          SELECT RoleId
-          FROM ContactRoles
-          WHERE Role = @Role
-        `);
- 
-      if (!roleResult.recordset.length) {
-        return NextResponse.json({ error: "Invalid Contact Role" }, { status: 400 });
+
+      const [roleRows]: any = await conn.query(
+        `SELECT RoleId FROM ContactRoles WHERE Role = ?`,
+        [ContactRoleName]
+      );
+
+      if (!roleRows.length) {
+        await conn.rollback();
+        return NextResponse.json(
+          { error: "Invalid Contact Role" },
+          { status: 400 }
+        );
       }
- 
-      const ContactRoleId = roleResult.recordset[0].RoleId;
- 
-      await pool
-        .request()
-        .input("LeadId", LeadId)
-        .input("ContactName", ContactName)
-        .input("ContactEmail", ContactEmail)
-        .input("ContactPhone", ContactPhone)
-        .input("ContactTitle", ContactTitle)
-        .input("ContactRoleId", ContactRoleId)
-        .query(`
-          INSERT INTO LeadContacts
+
+      const ContactRoleId = roleRows[0].RoleId;
+
+      await conn.query(
+        `
+        INSERT INTO LeadContacts
           (LeadId, ContactName, ContactEmail, ContactPhone, ContactTitle, ContactRoleId)
-          VALUES
-          (@LeadId, @ContactName, @ContactEmail, @ContactPhone, @ContactTitle, @ContactRoleId)
-        `);
+        VALUES (?, ?, ?, ?, ?, ?)
+        `,
+        [
+          LeadId,
+          ContactName,
+          ContactEmail,
+          ContactPhone,
+          ContactTitle,
+          ContactRoleId,
+        ]
+      );
     }
- 
-    // 5. Optional Reminder
+
+    /* 6 Optional Reminder */
     if (AddReminder) {
-      await pool.request().input("LeadId", LeadId).query(`
+      await conn.query(
+        `
         INSERT INTO Reminders (LeadId, ReminderDate)
-        VALUES (@LeadId, GETDATE())
-      `);
+        VALUES (?, NOW())
+        `,
+        [LeadId]
+      );
     }
- 
-    return NextResponse.json({ message: "Prospect created successfully", LeadId }, { status: 200 });
+
+    await conn.commit();
+
+    return NextResponse.json(
+      { message: "Prospect created successfully", LeadId },
+      { status: 200 }
+    );
   } catch (err: any) {
+    if (conn) await conn.rollback();
     console.error("Error creating prospect:", err);
-    return NextResponse.json({ error: "Failed to create prospect", details: err.message }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to create prospect", details: err.message },
+      { status: 500 }
+    );
+  } finally {
+    if (conn) conn.release();
   }
 }
- 
- 

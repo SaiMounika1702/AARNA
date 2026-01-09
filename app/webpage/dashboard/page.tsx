@@ -41,7 +41,7 @@ export default function DashboardPage() {
         setLeadsByOwner(data.leadsByOwner);
         setMonthlyTrends(data.monthlyTrends);
 
-        setLoading(false); // ✅ VERY IMPORTANT
+        setLoading(false); 
       });
   }, []);
 
@@ -53,11 +53,11 @@ export default function DashboardPage() {
     statusChart.current = new Chart(statusRef.current, {
       type: "bar",
       data: {
-        labels: leadsByStatus.map((s) => s.StatusName), // X-axis
+        labels: leadsByStatus.map((s) => s.StatusName), 
         datasets: [
           {
             label: " No.of Leads",
-            data: leadsByStatus.map((s) => s.count), // Y-axis
+            data: leadsByStatus.map((s) => s.count), 
             backgroundColor: [
               "#28a745",
               "#17a2b8",
@@ -96,13 +96,11 @@ export default function DashboardPage() {
             },
             title: {
               display: true,
-              // text: "Leads Count",
             },
           },
           x: {
             title: {
               display: true,
-              // text: "Status",
             },
           },
         },
@@ -112,7 +110,7 @@ export default function DashboardPage() {
     return () => {
       statusChart.current?.destroy();
     };
-  }, [leadsByStatus]); // 👈 THIS IS THE KEY
+  }, [leadsByStatus]);
 
   useEffect(() => {
     if (!ownerRef.current || leadsByOwner.length === 0) return;
@@ -123,10 +121,10 @@ export default function DashboardPage() {
       type: "bar",
 
       data: {
-        labels: leadsByOwner.map((o) => o.OwnerName), // X-axis
+        labels: leadsByOwner.map((o) => o.OwnerName), 
         datasets: [
           {
-            data: leadsByOwner.map((o) => o.count), // Y-axis
+            data: leadsByOwner.map((o) => o.count), 
             backgroundColor: [
               "#007bff",
               "#28a745",
@@ -160,13 +158,11 @@ export default function DashboardPage() {
             ticks: { stepSize: 5, precision: 0 },
             title: {
               display: true,
-              // text: "Leads Count",
             },
           },
           x: {
             title: {
               display: true,
-              // text: "Owner",
             },
           },
         },
@@ -216,7 +212,7 @@ export default function DashboardPage() {
     monthlyChart.current = new Chart(monthlyRef.current, {
       type: "bar",
       data: {
-        labels: months, // X-axis: Jan 2025 → Dec 2025
+        labels: months, 
         datasets,
       },
       options: {
@@ -225,8 +221,8 @@ export default function DashboardPage() {
         plugins: {
           tooltip: {
             callbacks: {
-              title: (items) => items[0].label, // "Aug 2025"
-              label: (item) => `${item.dataset.label}: ${item.raw}`, // "Mahesh Kukutlawar: 29"
+              title: (items) => items[0].label,
+              label: (item) => `${item.dataset.label}: ${item.raw}`, 
             },
           },
         },
@@ -239,13 +235,11 @@ export default function DashboardPage() {
             },
             title: {
               display: true,
-              // text: "Leads Count",
             },
           },
           x: {
             title: {
               display: true,
-              // text: "Month",
             },
           },
         },

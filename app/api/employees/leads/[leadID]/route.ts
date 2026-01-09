@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
+
+
+  //  GET LEAD DETAILS
 
 export async function GET(
   req: NextRequest,
@@ -7,40 +10,41 @@ export async function GET(
 ) {
   try {
     const leadId = Number(params.leadID);
-
     if (isNaN(leadId)) {
       return NextResponse.json({ error: "Invalid LeadId" }, { status: 400 });
     }
 
     const pool = await getPool();
+    const conn = await pool.getConnection();
 
-    /* =====================================================
-       1️⃣ Lead Basic Details
-    ===================================================== */
-    const leadResult = await pool.request().input("LeadId", leadId).query(`
+    try {
+      /* 1. Lead Basic Details */
+      const [leadRows]: any = await conn.query(
+        `
         SELECT
           l.LeadId,
           l.CompanyName,
           l.CompanyLocation,
           l.LeadSource,
-          CONVERT(VARCHAR, l.LeadDate, 23) AS LeadDate,
+          DATE_FORMAT(l.LeadDate, '%Y-%m-%d') AS LeadDate,
           l.LeadNotes,
           ls.StatusName,
           u.UserName AS OwnerName
         FROM Leads l
         LEFT JOIN LeadStatuses ls ON l.StatusId = ls.StatusId
-        LEFT JOIN dbo.Users u ON l.OwnerId = u.UserId
-        WHERE l.LeadId = @LeadId
-      `);
+        LEFT JOIN Users u ON l.OwnerId = u.UserId
+        WHERE l.LeadId = ?
+        `,
+        [leadId]
+      );
 
-    if (!leadResult.recordset.length) {
-      return NextResponse.json({ error: "Lead not found" }, { status: 404 });
-    }
+      if (!leadRows.length) {
+        return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+      }
 
-    /* =====================================================
-       2️⃣ Contacts
-    ===================================================== */
-    const contactsResult = await pool.request().input("LeadId", leadId).query(`
+      /* 2. Contacts */
+      const [contacts]: any = await conn.query(
+        `
         SELECT
           lc.ContactName,
           lc.ContactTitle,
@@ -48,125 +52,101 @@ export async function GET(
           cr.Role AS ContactRoleName
         FROM LeadContacts lc
         LEFT JOIN ContactRoles cr ON lc.ContactRoleId = cr.RoleId
-        WHERE lc.LeadId = @LeadId
-      `);
+        WHERE lc.LeadId = ?
+        `,
+        [leadId]
+      );
 
-    /* =====================================================
-       3️⃣ Activities
-    ===================================================== */
-    const activitiesResult = await pool.request().input("LeadId", leadId)
-      .query(`
+      /* 3. Activities */
+      const [activities]: any = await conn.query(
+        `
         SELECT
           la.ActivityId,
-          CONVERT(VARCHAR, la.ActivityDate, 23) AS ActivityDate,
+          DATE_FORMAT(la.ActivityDate, '%Y-%m-%d') AS ActivityDate,
           la.ActivityType AS Mode,
           la.Notes,
           ls.StatusName AS Status
         FROM LeadActivities la
         LEFT JOIN LeadStatuses ls ON la.StatusId = ls.StatusId
-        WHERE la.LeadId = @LeadId
+        WHERE la.LeadId = ?
         ORDER BY la.ActivityDate DESC
-      `);
+        `,
+        [leadId]
+      );
 
-    /* =====================================================
-       4️⃣ Reminders
-    ===================================================== */
-    const remindersResult = await pool.request().input("LeadId", leadId).query(`
+      /* 4. Reminders */
+      const [reminders]: any = await conn.query(
+        `
         SELECT
           lr.ReminderId,
-          CONVERT(VARCHAR, lr.ReminderDate, 23) AS ReminderDate,
+          DATE_FORMAT(lr.ReminderDate, '%Y-%m-%d') AS ReminderDate,
           lr.ReminderNote AS Notes,
           lr.Status,
           lr.NotificationChannels AS Notification
         FROM LeadReminders lr
-        WHERE lr.LeadId = @LeadId
+        WHERE lr.LeadId = ?
         ORDER BY lr.ReminderDate DESC
-      `);
+        `,
+        [leadId]
+      );
 
-    
-    /* =====================================================
-   5️⃣ Opportunities (WITH CONTACT SUMMARY)
-===================================================== */
-const opportunitiesResult = await pool
-  .request()
-  .input("LeadId", leadId)
-  .query(`
-    SELECT
-    o.OpportunityId,
+      /* 5. Opportunities */
+      const [opportunities]: any = await conn.query(
+        `
+        SELECT
+          o.OpportunityId,
+          DATE_FORMAT(o.CreatedOn, '%Y-%m-%d') AS CreatedDate,
+          s.ServiceName AS Service,
+          pm.ProbabilityRange AS Probability,
+          os.Opportunities_StatusName AS Status,
+          em.Engagement_ModelName AS EngagementModel,
+          tech.Technology,
+          cnt.OpportunityContact
+        FROM Opportunities o
+        LEFT JOIN Services s ON o.ServiceId = s.ServiceId
+        LEFT JOIN Opportunities_Status os ON o.Opportunity_StatusId = os.Opportunity_StatusId
+        LEFT JOIN Probability pm ON o.ProbabilityId = pm.ProbabilityId
+        LEFT JOIN Engagement_Models em ON o.EngagementId = em.EngagementId
+        LEFT JOIN (
+          SELECT
+            oc.OpportunityId,
+            GROUP_CONCAT(sc.SubCategoryName SEPARATOR ', ') AS Technology
+          FROM opportunity_categories oc
+          JOIN SubCategory sc ON oc.SubCategoryId = sc.SubCategoryId
+          GROUP BY oc.OpportunityId
+        ) tech ON tech.OpportunityId = o.OpportunityId
+        LEFT JOIN (
+          SELECT
+            OpportunityId,
+            GROUP_CONCAT(
+              CONCAT(
+                'Full Name: ', FullName, '\n',
+                'Mobile: ', MobilePhone, '\n',
+                'Email: ', WorkEmail
+              )
+              SEPARATOR '\n'
+            ) AS OpportunityContact
+          FROM OpportunityContacts
+          WHERE IsDeleted = 0
+          GROUP BY OpportunityId
+        ) cnt ON cnt.OpportunityId = o.OpportunityId
+        WHERE o.LeadId = ?
+          AND o.IsDeleted = 0
+        ORDER BY o.CreatedOn DESC
+        `,
+        [leadId]
+      );
 
-    CONVERT(VARCHAR, o.CreatedOn, 23) AS CreatedDate,
-
-    s.ServiceName AS Service,
-
-    pm.ProbabilityRange AS Probability,
-
-    os.Opportunities_StatusName AS Status,
-
-    em.Engagement_ModelName AS EngagementModel,
-
-    STRING_AGG(sc.SubCategoryName, ', ') AS Technology,
-
-    /* OPPORTUNITY CONTACT SUMMARY */
-    CASE
-    WHEN COUNT(ocn.OpportunityContactId) = 0 THEN NULL
-    ELSE
-        MAX(
-            'Full Name: ' + ocn.FullName + CHAR(10) +
-            'Mobile: '    + ocn.MobilePhone + CHAR(10) +
-            'Email: '     + ocn.WorkEmail
-        )
-END AS OpportunityContact
-
-
-FROM Opportunities o
-
-LEFT JOIN Services s
-    ON o.ServiceId = s.ServiceId
-
-LEFT JOIN Opportunities_Status os
-    ON o.Opportunity_StatusId = os.Opportunity_StatusId
-
-LEFT JOIN Probability pm
-    ON o.ProbabilityId = pm.ProbabilityId
-
-LEFT JOIN Engagement_Models em
-    ON o.EngagementId = em.EngagementId
-
-LEFT JOIN opportunity_categories oc
-    ON o.OpportunityId = oc.OpportunityId
-
-LEFT JOIN SubCategory sc
-    ON oc.SubCategoryId = sc.SubCategoryId
-
-LEFT JOIN OpportunityContacts ocn
-    ON o.OpportunityId = ocn.OpportunityId
-    AND ocn.IsDeleted = 0
-
-WHERE o.LeadId = @LeadId
-  AND o.IsDeleted = 0
-
-GROUP BY
-    o.OpportunityId,
-    o.CreatedOn,
-    s.ServiceName,
-    pm.ProbabilityRange,
-    os.Opportunities_StatusName,
-    em.Engagement_ModelName
-
-ORDER BY o.CreatedOn DESC;
-
-  `);
-
-    /* =====================================================
-       6️⃣ FINAL RESPONSE (UI READY)
-    ===================================================== */
-    return NextResponse.json({
-      ...leadResult.recordset[0],
-      Contacts: contactsResult.recordset,
-      Activities: activitiesResult.recordset,
-      Reminders: remindersResult.recordset,
-      Opportunities: opportunitiesResult.recordset,
-    });
+      return NextResponse.json({
+        ...leadRows[0],
+        Contacts: contacts,
+        Activities: activities,
+        Reminders: reminders,
+        Opportunities: opportunities,
+      });
+    } finally {
+      conn.release();
+    }
   } catch (error) {
     console.error("Get lead error:", error);
     return NextResponse.json(
@@ -176,270 +156,178 @@ ORDER BY o.CreatedOn DESC;
   }
 }
 
+
+  //  UPDATE LEAD
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: { leadID: string } }
 ) {
+  const leadId = Number(params.leadID);
+  if (isNaN(leadId)) {
+    return NextResponse.json({ error: "Invalid LeadId" }, { status: 400 });
+  }
+
+  const body = await req.json();
+  const {
+    CompanyName,
+    CompanyLocation,
+    LeadSource,
+    LeadDate,
+    OwnerName,
+    StatusName,
+    LeadNotes,
+    Contacts,
+  } = body;
+
+  const pool = await getPool();
+  const conn = await pool.getConnection();
+
   try {
-    const leadId = Number(params.leadID);
+    await conn.beginTransaction();
 
-    if (isNaN(leadId)) {
-      return NextResponse.json({ error: "Invalid LeadId" }, { status: 400 });
+    /* StatusId */
+    let statusId = null;
+    if (StatusName) {
+      const [rows]: any = await conn.query(
+        `SELECT StatusId FROM LeadStatuses WHERE StatusName = ?`,
+        [StatusName]
+      );
+      if (rows.length) statusId = rows[0].StatusId;
     }
 
-    const body = await req.json();
-    const {
-      CompanyName,
-      CompanyLocation,
-      LeadSource,
-      LeadDate,
-      OwnerName,
-      StatusName,
-      LeadNotes,
-      Contacts,
-    } = body;
-
-    const pool = await getPool();
-    const transaction = new (await import("mssql")).Transaction(pool);
-
-    await transaction.begin();
-
-    try {
-      /* Get StatusId from StatusName */
-      let statusId = null;
-      if (StatusName) {
-        const statusResult = await transaction
-          .request()
-          .input("StatusName", (await import("mssql")).NVarChar, StatusName)
-          .query(`
-            SELECT StatusId FROM LeadStatuses WHERE StatusName = @StatusName
-          `);
-        if (statusResult.recordset.length > 0) {
-          statusId = statusResult.recordset[0].StatusId;
-        }
-      }
-
-      /* Get OwnerId from OwnerName */
-      let ownerId = null;
-      if (OwnerName) {
-        const ownerResult = await transaction
-          .request()
-          .input("UserName", (await import("mssql")).NVarChar, OwnerName)
-          .query(`
-            SELECT UserId FROM dbo.Users WHERE UserName = @UserName
-          `);
-        if (ownerResult.recordset.length > 0) {
-          ownerId = ownerResult.recordset[0].UserId;
-        }
-      }
-
-      /* Update Lead */
-      await transaction
-        .request()
-        .input("LeadId", (await import("mssql")).Int, leadId)
-        .input(
-          "CompanyName",
-          (
-            await import("mssql")
-          ).NVarChar,
-          CompanyName || null
-        )
-        .input(
-          "CompanyLocation",
-          (
-            await import("mssql")
-          ).NVarChar,
-          CompanyLocation || null
-        )
-        .input(
-          "LeadSource",
-          (
-            await import("mssql")
-          ).NVarChar,
-          LeadSource || null
-        )
-        .input("LeadDate", (await import("mssql")).DateTime, LeadDate || null)
-        .input("LeadNotes", (await import("mssql")).NVarChar, LeadNotes || null)
-        .input("StatusId", (await import("mssql")).Int, statusId || null)
-        .input("OwnerId", (await import("mssql")).Int, ownerId || null).query(`
-          UPDATE Leads
-          SET CompanyName = @CompanyName,
-              CompanyLocation = @CompanyLocation,
-              LeadSource = @LeadSource,
-              LeadDate = @LeadDate,
-              LeadNotes = @LeadNotes,
-              StatusId = @StatusId,
-              OwnerId = @OwnerId
-          WHERE LeadId = @LeadId
-        `);
-
-      /* Delete and re-insert contacts */
-      if (Array.isArray(Contacts) && Contacts.length > 0) {
-        await transaction
-          .request()
-          .input("LeadId", (await import("mssql")).Int, leadId)
-          .query(`DELETE FROM LeadContacts WHERE LeadId = @LeadId`);
-
-        for (const contact of Contacts) {
-          /* Get ContactRoleId from role name, default to "Decision Maker" */
-          let contactRoleId = null;
-          if (contact.ContactRoleName) {
-            const roleResult = await transaction
-              .request()
-              .input(
-                "RoleName",
-                (
-                  await import("mssql")
-                ).NVarChar,
-                contact.ContactRoleName
-              ).query(`
-                SELECT RoleId FROM ContactRoles WHERE Role = @RoleName
-              `);
-            if (roleResult.recordset.length > 0) {
-              contactRoleId = roleResult.recordset[0].RoleId;
-            }
-          }
-
-          /* If role not found, get default "Decision Maker" role */
-          if (!contactRoleId) {
-            const defaultRoleResult = await transaction.request().query(`
-                SELECT TOP 1 RoleId FROM ContactRoles WHERE Role = 'Decision Maker'
-              `);
-            if (defaultRoleResult.recordset.length > 0) {
-              contactRoleId = defaultRoleResult.recordset[0].RoleId;
-            } else {
-              /* Last resort: get any available role */
-              const anyRoleResult = await transaction.request().query(`
-                  SELECT TOP 1 RoleId FROM ContactRoles
-                `);
-              if (anyRoleResult.recordset.length > 0) {
-                contactRoleId = anyRoleResult.recordset[0].RoleId;
-              }
-            }
-          }
-
-          if (!contactRoleId) {
-            throw new Error("No ContactRole found in database");
-          }
-
-          await transaction
-            .request()
-            .input("LeadId", (await import("mssql")).Int, leadId)
-            .input(
-              "ContactName",
-              (
-                await import("mssql")
-              ).NVarChar,
-              contact.ContactName || null
-            )
-            .input(
-              "ContactEmail",
-              (
-                await import("mssql")
-              ).NVarChar,
-              contact.ContactEmail || null
-            )
-            .input(
-              "ContactTitle",
-              (
-                await import("mssql")
-              ).NVarChar,
-              contact.ContactTitle || null
-            )
-            .input(
-              "ContactPhone",
-              (
-                await import("mssql")
-              ).NVarChar,
-              contact.ContactPhone || null
-            )
-            .input("ContactRoleId", (await import("mssql")).Int, contactRoleId)
-            .query(`
-              INSERT INTO LeadContacts (LeadId, ContactName, ContactEmail, ContactTitle, ContactPhone, ContactRoleId)
-              VALUES (@LeadId, @ContactName, @ContactEmail, @ContactTitle, @ContactPhone, @ContactRoleId)
-            `);
-        }
-      }
-
-      await transaction.commit();
-
-      return NextResponse.json({
-        success: true,
-        LeadId: leadId,
-        message: "Lead updated successfully",
-      });
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
+    /* OwnerId */
+    let ownerId = null;
+    if (OwnerName) {
+      const [rows]: any = await conn.query(
+        `SELECT UserId FROM Users WHERE UserName = ?`,
+        [OwnerName]
+      );
+      if (rows.length) ownerId = rows[0].UserId;
     }
+
+    /* Update Lead */
+    await conn.query(
+      `
+      UPDATE Leads SET
+        CompanyName = ?,
+        CompanyLocation = ?,
+        LeadSource = ?,
+        LeadDate = ?,
+        LeadNotes = ?,
+        StatusId = ?,
+        OwnerId = ?
+      WHERE LeadId = ?
+      `,
+      [
+        CompanyName || null,
+        CompanyLocation || null,
+        LeadSource || null,
+        LeadDate || null,
+        LeadNotes || null,
+        statusId,
+        ownerId,
+        leadId,
+      ]
+    );
+
+    /* Contacts */
+    if (Array.isArray(Contacts)) {
+      await conn.query(`DELETE FROM LeadContacts WHERE LeadId = ?`, [leadId]);
+
+      for (const c of Contacts) {
+        let roleId = null;
+
+        if (c.ContactRoleName) {
+          const [rows]: any = await conn.query(
+            `SELECT RoleId FROM ContactRoles WHERE Role = ?`,
+            [c.ContactRoleName]
+          );
+          if (rows.length) roleId = rows[0].RoleId;
+        }
+
+        if (!roleId) {
+          const [rows]: any = await conn.query(
+            `SELECT RoleId FROM ContactRoles WHERE Role = 'Decision Maker' LIMIT 1`
+          );
+          if (rows.length) roleId = rows[0].RoleId;
+        }
+
+        await conn.query(
+          `
+          INSERT INTO LeadContacts
+          (LeadId, ContactName, ContactEmail, ContactTitle, ContactPhone, ContactRoleId)
+          VALUES (?, ?, ?, ?, ?, ?)
+          `,
+          [
+            leadId,
+            c.ContactName || null,
+            c.ContactEmail || null,
+            c.ContactTitle || null,
+            c.ContactPhone || null,
+            roleId,
+          ]
+        );
+      }
+    }
+
+    await conn.commit();
+
+    return NextResponse.json({
+      success: true,
+      LeadId: leadId,
+      message: "Lead updated successfully",
+    });
   } catch (error: any) {
+    await conn.rollback();
     console.error("Update lead error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to update lead" },
       { status: 500 }
     );
+  } finally {
+    conn.release();
   }
 }
+
+
+  //  DELETE LEAD
 
 export async function DELETE(
   req: NextRequest,
   { params }: { params: { leadID: string } }
 ) {
+  const leadId = Number(params.leadID);
+  if (isNaN(leadId)) {
+    return NextResponse.json({ error: "Invalid LeadId" }, { status: 400 });
+  }
+
+  const pool = await getPool();
+  const conn = await pool.getConnection();
+
   try {
-    const leadId = Number(params.leadID);
+    await conn.beginTransaction();
 
-    if (isNaN(leadId)) {
-      return NextResponse.json({ error: "Invalid LeadId" }, { status: 400 });
-    }
+    await conn.query(`DELETE FROM LeadContacts WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM LeadActivities WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM LeadReminders WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM Opportunities WHERE LeadId = ?`, [leadId]);
+    await conn.query(`DELETE FROM Leads WHERE LeadId = ?`, [leadId]);
 
-    const pool = await getPool();
-    const transaction = new (await import("mssql")).Transaction(pool);
+    await conn.commit();
 
-    await transaction.begin();
-
-    try {
-      /* Delete all related data */
-      await transaction
-        .request()
-        .input("LeadId", (await import("mssql")).Int, leadId)
-        .query(`DELETE FROM LeadContacts WHERE LeadId = @LeadId`);
-
-      await transaction
-        .request()
-        .input("LeadId", (await import("mssql")).Int, leadId)
-        .query(`DELETE FROM LeadActivities WHERE LeadId = @LeadId`);
-
-      await transaction
-        .request()
-        .input("LeadId", (await import("mssql")).Int, leadId)
-        .query(`DELETE FROM LeadReminders WHERE LeadId = @LeadId`);
-
-      await transaction
-        .request()
-        .input("LeadId", (await import("mssql")).Int, leadId)
-        .query(`DELETE FROM Opportunities WHERE LeadId = @LeadId`);
-
-      /* Delete the lead itself */
-      await transaction
-        .request()
-        .input("LeadId", (await import("mssql")).Int, leadId)
-        .query(`DELETE FROM Leads WHERE LeadId = @LeadId`);
-
-      await transaction.commit();
-
-      return NextResponse.json({
-        success: true,
-        message: "Lead deleted successfully",
-      });
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
+    return NextResponse.json({
+      success: true,
+      message: "Lead deleted successfully",
+    });
   } catch (error: any) {
+    await conn.rollback();
     console.error("Delete lead error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to delete lead" },
       { status: 500 }
     );
+  } finally {
+    conn.release();
   }
 }

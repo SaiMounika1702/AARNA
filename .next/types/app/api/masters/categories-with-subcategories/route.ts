@@ -1,4 +1,4 @@
-// File: C:\Users\ADT-DSTP\Downloads\sai\sai\Acarsh\app\api\masters\categories-with-subcategories\route.ts
+// File: C:\Users\ADT-DSTP\Desktop\Mani\Acarsh123\app\api\masters\categories-with-subcategories\route.ts
 import * as entry from '../../../../../../app/api/masters/categories-with-subcategories/route.js'
 import type { NextRequest } from 'next/server.js'
 

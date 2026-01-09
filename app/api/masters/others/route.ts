@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
 
 export async function GET() {
   try {
     const pool = await getPool();
 
-    const result = await pool.request().query(`
+
+    //  Opportunity Statuses
+
+    const [opportunityStatuses]: any = await pool.query(`
       SELECT
         Opportunity_StatusId,
         Opportunities_StatusName
@@ -13,66 +16,79 @@ export async function GET() {
       ORDER BY Opportunity_StatusId
     `);
 
-    const companiesResult = await pool.request().query(`
-  SELECT DISTINCT CompanyName
-  FROM Leads
-  WHERE CompanyName IS NOT NULL
-  ORDER BY CompanyName
-`);
 
-    const leadSourcesResult = await pool.request().query(`
-  SELECT DISTINCT LeadSource
-  FROM Leads
-  WHERE LeadSource IS NOT NULL
-  ORDER BY LeadSource
-`);
+    //  Companies
 
-    const ownernameresult = await pool.request().query(`
-  SELECT DISTINCT UserId, UserName
-FROM Users
-WHERE UserName IS NOT NULL
-ORDER BY UserId;
-
-`);
-
-    const Role = await pool.request().query(`
-  SELECT DISTINCT Role
-FROM ContactRoles
-WHERE Role IS NOT NULL
-ORDER BY Role;
-
-`);
-
-const engagementModelsResult = await pool.request().query(`
-  SELECT
-    EngagementId,
-    Engagement_ModelName
-  FROM Engagement_Models
-  ORDER BY EngagementId
-`);
-
-const ServiceResult = await pool.request().query(`
-  SELECT
-    ServiceId,
-    ServiceName
-  FROM Services
-  ORDER BY ServiceId
-`);
+    const [companies]: any = await pool.query(`
+      SELECT DISTINCT CompanyName
+      FROM Leads
+      WHERE CompanyName IS NOT NULL
+      ORDER BY CompanyName
+    `);
 
 
+    //  Lead Sources
 
+    const [leadSources]: any = await pool.query(`
+      SELECT DISTINCT LeadSource
+      FROM Leads
+      WHERE LeadSource IS NOT NULL
+      ORDER BY LeadSource
+    `);
+
+
+    //  Owners
+
+    const [ownername]: any = await pool.query(`
+      SELECT DISTINCT UserId, UserName
+      FROM Users
+      WHERE UserName IS NOT NULL
+      ORDER BY UserId
+    `);
+
+
+    //  Contact Roles
+
+    const [Role]: any = await pool.query(`
+      SELECT DISTINCT Role
+      FROM ContactRoles
+      WHERE Role IS NOT NULL
+      ORDER BY Role
+    `);
+
+
+    //  Engagement Models
+
+    const [engagementModels]: any = await pool.query(`
+      SELECT
+        EngagementId,
+        Engagement_ModelName
+      FROM Engagement_Models
+      ORDER BY EngagementId
+    `);
+
+
+    //  Services
+
+    const [services]: any = await pool.query(`
+      SELECT
+        ServiceId,
+        ServiceName
+      FROM Services
+      ORDER BY ServiceId
+    `);
 
     return NextResponse.json({
-      opportunityStatuses: result.recordset,
-      companies: companiesResult.recordset,
-      leadSources: leadSourcesResult.recordset,
-      ownername: ownernameresult.recordset,
-      Role: Role.recordset,
-      engagementModels: engagementModelsResult.recordset,
-      services: ServiceResult.recordset,
+      opportunityStatuses,
+      companies,
+      leadSources,
+      ownername,
+      Role,
+      engagementModels,
+      services,
     });
   } catch (error) {
-    console.error("Error fetching opportunity statuses:", error);
+    console.error("Error fetching master data:", error);
     return NextResponse.json(
       { error: "Failed to fetch statuses" },
       { status: 500 }

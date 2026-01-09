@@ -304,7 +304,6 @@ export default function EditLeadPage({
           justifyContent: "space-between",
           alignItems: "center",
           marginBottom: 16,
-          // marginTop:70
         }}>
        <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 10 }}>
         Edit Lead - {lead.CompanyName}
@@ -418,7 +417,7 @@ export default function EditLeadPage({
         </div>
       </section>
 
-      {/* ================= CONTACT INFORMATION ================= */}
+      {/*  CONTACT INFORMATION */}
       <section style={cardStyle}>
         <h3
           style={{

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
 
 export async function GET() {
   try {
     const pool = await getPool();
 
-    const result = await pool.request().query(`
+    const [rows]: any = await pool.query(`
       SELECT
         c.CategoryId,
         c.CategoryName,
@@ -13,14 +13,20 @@ export async function GET() {
         sc.SubCategoryName,
         sc.ParentSubCategoryId
       FROM Category c
-      JOIN SubCategory sc ON sc.CategoryId = c.CategoryId
-      ORDER BY c.CategoryId, sc.ParentSubCategoryId, sc.SubCategoryId
+      JOIN SubCategory sc
+        ON sc.CategoryId = c.CategoryId
+      ORDER BY
+        c.CategoryId,
+        sc.ParentSubCategoryId,
+        sc.SubCategoryId
     `);
 
     const map = new Map<number, any>();
 
-    // PASS 1: Categories + parent subcategories
-    for (const row of result.recordset) {
+   
+      //  PASS 1: Categories + Parent SubCategories
+   
+    for (const row of rows) {
       if (!map.has(row.CategoryId)) {
         map.set(row.CategoryId, {
           CategoryId: row.CategoryId,
@@ -38,8 +44,10 @@ export async function GET() {
       }
     }
 
-    // PASS 2: Attach children
-    for (const row of result.recordset) {
+  
+      //  PASS 2: Attach Child SubCategories
+ 
+    for (const row of rows) {
       if (row.ParentSubCategoryId !== null) {
         const category = map.get(row.CategoryId);
         const parent = category?.SubCategories.find(

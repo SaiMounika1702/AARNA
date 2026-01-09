@@ -1,4 +1,4 @@
-// File: C:\Users\ADT-DSTP\Downloads\sai\sai\Acarsh\app\api\masters\others\route.ts
+// File: C:\Users\ADT-DSTP\Desktop\Mani\Acarsh123\app\api\masters\others\route.ts
 import * as entry from '../../../../../../app/api/masters/others/route.js'
 import type { NextRequest } from 'next/server.js'
 

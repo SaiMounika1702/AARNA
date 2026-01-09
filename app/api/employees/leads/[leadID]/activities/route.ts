@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
-import sql from "mssql";
+import { getPool } from "@/config/db";
+
+
+  //  POST → CREATE ACTIVITY
 
 export async function POST(
   req: NextRequest,
@@ -9,12 +11,8 @@ export async function POST(
   try {
     const { Mode, Notes, Status, ActivityDate } = await req.json();
 
-    // ✅ Strong validation
-    if (
-      !Mode?.trim() ||
-      !Notes?.trim() ||
-      !Status?.trim()
-    ) {
+    //  Strong validation
+    if (!Mode?.trim() || !Notes?.trim() || !Status?.trim()) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
@@ -31,45 +29,42 @@ export async function POST(
 
     const pool = await getPool();
 
-    /* 1️⃣ Get StatusId */
-    const statusResult = await pool
-      .request()
-      .input("StatusName", sql.VarChar, Status)
-      .query(`
-        SELECT StatusId
-        FROM LeadStatuses
-        WHERE StatusName = @StatusName
-      `);
+   
+      //  1 Resolve StatusId
+  
+    const [statusRows]: any = await pool.query(
+      `
+      SELECT StatusId
+      FROM LeadStatuses
+      WHERE StatusName = ?
+      `,
+      [Status]
+    );
 
-    const StatusId = statusResult.recordset[0]?.StatusId ?? 1;
+    const StatusId = statusRows[0]?.StatusId ?? 1;
 
-    /* 2️⃣ Insert into REAL columns */
-    const insertResult = await pool
-      .request()
-      .input("LeadId", sql.Int, leadId)
-      .input("ActivityType", sql.VarChar, Mode) // ✅ FIXED
-      .input("Notes", sql.VarChar, Notes)
-      .input("StatusId", sql.Int, StatusId)
-      .input(
-        "ActivityDate",
-        sql.DateTime,
-        ActivityDate ? new Date(ActivityDate) : new Date()
-      )
-      .query(`
-        INSERT INTO LeadActivities
+  
+      //  2 Insert Activity
+ 
+    const [insertResult]: any = await pool.query(
+      `
+      INSERT INTO LeadActivities
         (LeadId, ActivityType, Notes, StatusId, ActivityDate)
-        OUTPUT 
-          INSERTED.ActivityId,
-          INSERTED.ActivityType,
-          INSERTED.ActivityDate
-        VALUES
-        (@LeadId, @ActivityType, @Notes, @StatusId, @ActivityDate)
-      `);
+      VALUES (?, ?, ?, ?, ?)
+      `,
+      [
+        leadId,
+        Mode,
+        Notes,
+        StatusId,
+        ActivityDate ? new Date(ActivityDate) : new Date(),
+      ]
+    );
 
     return NextResponse.json({
-      ActivityId: insertResult.recordset[0].ActivityId,
-      ActivityDate: insertResult.recordset[0].ActivityDate,
-      Mode: insertResult.recordset[0].ActivityType,
+      ActivityId: insertResult.insertId,
+      ActivityDate: ActivityDate ? new Date(ActivityDate) : new Date(),
+      Mode,
       Notes,
       Status,
     });
@@ -82,55 +77,61 @@ export async function POST(
   }
 }
 
+
+  //  PUT → UPDATE ACTIVITY
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: { leadID: string } }
 ) {
   try {
     const { ActivityId, Mode, Notes, Status, ActivityDate } = await req.json();
- 
+
     if (!ActivityId) {
       return NextResponse.json(
         { error: "ActivityId is required" },
         { status: 400 }
       );
     }
- 
+
     const pool = await getPool();
- 
-    // Resolve StatusId safely
-    const statusResult = await pool
-      .request()
-      .input("StatusName", sql.VarChar, Status)
-      .query(`
-        SELECT StatusId
-        FROM LeadStatuses
-        WHERE StatusName = @StatusName
-      `);
- 
-    const StatusId = statusResult.recordset[0]?.StatusId ?? 1;
- 
-    await pool
-      .request()
-      .input("ActivityId", sql.Int, ActivityId)
-      .input("ActivityType", sql.VarChar, Mode)
-      .input("Notes", sql.VarChar, Notes)
-      .input("StatusId", sql.Int, StatusId)
-      .input(
-        "ActivityDate",
-        sql.DateTime,
-        ActivityDate ? new Date(ActivityDate) : new Date()
-      )
-      .query(`
-        UPDATE LeadActivities
-        SET
-          ActivityType = @ActivityType,
-          Notes = @Notes,
-          StatusId = @StatusId,
-          ActivityDate = @ActivityDate
-        WHERE ActivityId = @ActivityId
-      `);
- 
+
+   
+      //  1 Resolve StatusId
+   
+    const [statusRows]: any = await pool.query(
+      `
+      SELECT StatusId
+      FROM LeadStatuses
+      WHERE StatusName = ?
+      `,
+      [Status]
+    );
+
+    const StatusId = statusRows[0]?.StatusId ?? 1;
+
+
+      //  2 Update Activity
+      
+    await pool.query(
+      `
+      UPDATE LeadActivities
+      SET
+        ActivityType = ?,
+        Notes = ?,
+        StatusId = ?,
+        ActivityDate = ?
+      WHERE ActivityId = ?
+      `,
+      [
+        Mode,
+        Notes,
+        StatusId,
+        ActivityDate ? new Date(ActivityDate) : new Date(),
+        ActivityId,
+      ]
+    );
+
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Activity PUT error:", error);
@@ -140,6 +141,3 @@ export async function PUT(
     );
   }
 }
- 
- 
- 

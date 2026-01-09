@@ -1,211 +1,196 @@
 import { NextRequest, NextResponse } from "next/server";
-import sql from "mssql";
-import { getPool } from "@/lib/db";
+import { getPool } from "@/config/db";
 
-/* =====================================================
-   POST → CREATE NEW OPPORTUNITY (➕ ADD)
-===================================================== */
+
+  //  POST → CREATE NEW OPPORTUNITY 
+
 export async function POST(
   req: NextRequest,
   { params }: { params: { leadID: string } }
 ) {
+  const leadId = Number(params.leadID);
+  if (isNaN(leadId)) {
+    return NextResponse.json({ error: "Invalid Lead ID" }, { status: 400 });
+  }
+
+  const {
+    serviceId,
+    statusId,
+    probabilityId,
+    engagementId,
+    technologies,
+  } = await req.json();
+
+  if (
+    !serviceId ||
+    !statusId ||
+    !probabilityId ||
+    !engagementId ||
+    !Array.isArray(technologies)
+  ) {
+    return NextResponse.json(
+      { error: "Invalid request payload" },
+      { status: 400 }
+    );
+  }
+
   const pool = await getPool();
-  const transaction = new sql.Transaction(pool);
+  let conn: any;
 
   try {
-    const leadId = Number(params.leadID);
-    if (isNaN(leadId)) {
-      return NextResponse.json({ error: "Invalid Lead ID" }, { status: 400 });
-    }
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
 
-    const {
-      serviceId,
-      statusId,
-      probabilityId,
-      engagementId,
-      technologies,
-    } = await req.json();
+    /* 1 INSERT OPPORTUNITY */
+    const [insertResult]: any = await conn.query(
+      `
+      INSERT INTO Opportunities
+      (
+        LeadId,
+        ServiceId,
+        ProbabilityId,
+        EngagementId,
+        Opportunity_StatusId,
+        CreatedOn,
+        IsDeleted
+      )
+      VALUES (?, ?, ?, ?, ?, NOW(), 0)
+      `,
+      [leadId, serviceId, probabilityId, engagementId, statusId]
+    );
 
-    if (
-      !serviceId ||
-      !statusId ||
-      !probabilityId ||
-      !engagementId ||
-      !Array.isArray(technologies)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request payload" },
-        { status: 400 }
+    const OpportunityId = insertResult.insertId;
+
+    /* 2 INSERT TECHNOLOGIES */
+    for (const subCategoryId of technologies) {
+      await conn.query(
+        `
+        INSERT INTO opportunity_categories
+        (OpportunityId, SubCategoryId)
+        VALUES (?, ?)
+        `,
+        [OpportunityId, subCategoryId]
       );
     }
 
-    await transaction.begin();
+    await conn.commit();
 
-    // 1️⃣ INSERT OPPORTUNITY
-    const insertResult = await transaction
-      .request()
-      .input("LeadId", sql.Int, leadId)
-      .input("ServiceId", sql.Int, serviceId)
-      .input("ProbabilityId", sql.Int, probabilityId)
-      .input("EngagementId", sql.Int, engagementId)
-      .input("StatusId", sql.Int, statusId)
-      .query(`
-        INSERT INTO Opportunities
-        (
-          LeadId,
-          ServiceId,
-          ProbabilityId,
-          EngagementId,
-          Opportunity_StatusId,
-          CreatedOn,
-          IsDeleted
-        )
-        OUTPUT INSERTED.OpportunityId
-        VALUES
-        (
-          @LeadId,
-          @ServiceId,
-          @ProbabilityId,
-          @EngagementId,
-          @StatusId,
-          GETDATE(),
-          0
-        )
-      `);
+    /* 3 RETURN FULL ROW */
+    const [rows]: any = await pool.query(
+      getOpportunitySelectQuery(),
+      [OpportunityId]
+    );
 
-    const OpportunityId = insertResult.recordset[0].OpportunityId;
-
-    // 2️⃣ INSERT TECHNOLOGIES
-    for (const subCategoryId of technologies) {
-      await transaction
-        .request()
-        .input("OpportunityId", sql.Int, OpportunityId)
-        .input("SubCategoryId", sql.Int, subCategoryId)
-        .query(`
-          INSERT INTO opportunity_categories
-          (OpportunityId, SubCategoryId)
-          VALUES (@OpportunityId, @SubCategoryId)
-        `);
-    }
-
-    await transaction.commit();
-
-    // 3️⃣ RETURN FULL ROW (WITH IDS)
-    const fullRow = await pool
-      .request()
-      .input("OpportunityId", sql.Int, OpportunityId)
-      .query(getOpportunitySelectQuery());
-
-    return NextResponse.json(fullRow.recordset[0]);
+    return NextResponse.json(rows[0]);
   } catch (error) {
-    await transaction.rollback();
+    if (conn) await conn.rollback();
     console.error("POST opportunity error:", error);
     return NextResponse.json(
       { error: "Failed to create opportunity" },
       { status: 500 }
     );
+  } finally {
+    if (conn) conn.release();
   }
 }
 
-/* =====================================================
-   PUT → UPDATE EXISTING OPPORTUNITY (EDIT)
-===================================================== */
+
+  //  PUT → UPDATE EXISTING OPPORTUNITY 
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: { leadID: string } }
 ) {
+  const {
+    OpportunityId,
+    serviceId,
+    statusId,
+    probabilityId,
+    engagementId,
+    technologies,
+  } = await req.json();
+
+  if (
+    !OpportunityId ||
+    !serviceId ||
+    !statusId ||
+    !probabilityId ||
+    !engagementId ||
+    !Array.isArray(technologies)
+  ) {
+    return NextResponse.json(
+      { error: "Invalid request payload" },
+      { status: 400 }
+    );
+  }
+
   const pool = await getPool();
-  const transaction = new sql.Transaction(pool);
+  let conn: any;
 
   try {
-    const {
-      OpportunityId,
-      serviceId,
-      statusId,
-      probabilityId,
-      engagementId,
-      technologies,
-    } = await req.json();
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
 
-    if (
-      !OpportunityId ||
-      !serviceId ||
-      !statusId ||
-      !probabilityId ||
-      !engagementId ||
-      !Array.isArray(technologies)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request payload" },
-        { status: 400 }
+    /* 1 UPDATE OPPORTUNITY */
+    await conn.query(
+      `
+      UPDATE Opportunities
+      SET
+        ServiceId = ?,
+        ProbabilityId = ?,
+        EngagementId = ?,
+        Opportunity_StatusId = ?,
+        ModifiedOn = NOW()
+      WHERE OpportunityId = ?
+      `,
+      [serviceId, probabilityId, engagementId, statusId, OpportunityId]
+    );
+
+    /* 2 RESET TECHNOLOGIES */
+    await conn.query(
+      `
+      DELETE FROM opportunity_categories
+      WHERE OpportunityId = ?
+      `,
+      [OpportunityId]
+    );
+
+    /* 3 INSERT UPDATED TECHNOLOGIES */
+    for (const subCategoryId of technologies) {
+      await conn.query(
+        `
+        INSERT INTO opportunity_categories
+        (OpportunityId, SubCategoryId)
+        VALUES (?, ?)
+        `,
+        [OpportunityId, subCategoryId]
       );
     }
 
-    await transaction.begin();
+    await conn.commit();
 
-    // 1️⃣ UPDATE OPPORTUNITY
-    await transaction
-      .request()
-      .input("OpportunityId", sql.Int, OpportunityId)
-      .input("ServiceId", sql.Int, serviceId)
-      .input("ProbabilityId", sql.Int, probabilityId)
-      .input("EngagementId", sql.Int, engagementId)
-      .input("StatusId", sql.Int, statusId)
-      .query(`
-        UPDATE Opportunities
-        SET
-          ServiceId = @ServiceId,
-          ProbabilityId = @ProbabilityId,
-          EngagementId = @EngagementId,
-          Opportunity_StatusId = @StatusId,
-          ModifiedOn = GETDATE()
-        WHERE OpportunityId = @OpportunityId
-      `);
+    /* 4 RETURN UPDATED ROW */
+    const [rows]: any = await pool.query(
+      getOpportunitySelectQuery(),
+      [OpportunityId]
+    );
 
-    // 2️⃣ RESET TECHNOLOGIES
-    await transaction
-      .request()
-      .input("OpportunityId", sql.Int, OpportunityId)
-      .query(`
-        DELETE FROM opportunity_categories
-        WHERE OpportunityId = @OpportunityId
-      `);
-
-    // 3️⃣ INSERT UPDATED TECHNOLOGIES
-    for (const subCategoryId of technologies) {
-      await transaction
-        .request()
-        .input("OpportunityId", sql.Int, OpportunityId)
-        .input("SubCategoryId", sql.Int, subCategoryId)
-        .query(`
-          INSERT INTO opportunity_categories
-          (OpportunityId, SubCategoryId)
-          VALUES (@OpportunityId, @SubCategoryId)
-        `);
-    }
-
-    await transaction.commit();
-
-    // 4️⃣ RETURN UPDATED ROW
-    const updatedRow = await pool
-      .request()
-      .input("OpportunityId", sql.Int, OpportunityId)
-      .query(getOpportunitySelectQuery());
-
-    return NextResponse.json(updatedRow.recordset[0]);
+    return NextResponse.json(rows[0]);
   } catch (error) {
-    await transaction.rollback();
+    if (conn) await conn.rollback();
     console.error("PUT opportunity error:", error);
     return NextResponse.json(
       { error: "Failed to update opportunity" },
       { status: 500 }
     );
+  } finally {
+    if (conn) conn.release();
   }
 }
 
-/* =====================================================
-   GET → FETCH SINGLE OPPORTUNITY FOR EDIT
-===================================================== */
+
+  //  GET → FETCH SINGLE OPPORTUNITY FOR EDIT
+
 export async function GET(
   req: NextRequest,
   { params }: { params: { leadID: string } }
@@ -213,7 +198,7 @@ export async function GET(
   const { searchParams } = new URL(req.url);
   const OpportunityId = Number(searchParams.get("OpportunityId"));
 
-  if (!OpportunityId) {
+  if (isNaN(OpportunityId)) {
     return NextResponse.json(
       { error: "OpportunityId required" },
       { status: 400 }
@@ -223,45 +208,45 @@ export async function GET(
   try {
     const pool = await getPool();
 
-    const result = await pool
-      .request()
-      .input("OpportunityId", sql.Int, OpportunityId)
-      .query(`
-        SELECT
-          o.OpportunityId,
-          o.ServiceId,
-          o.ProbabilityId,
-          o.Opportunity_StatusId AS StatusId,
-          o.EngagementId,
+    const [rows]: any = await pool.query(
+      `
+      SELECT
+        o.OpportunityId,
+        o.ServiceId,
+        o.ProbabilityId,
+        o.Opportunity_StatusId AS StatusId,
+        o.EngagementId,
 
-          s.ServiceName AS Service,
-          p.ProbabilityRange AS Probability,
-          os.Opportunities_StatusName AS Status,
-          em.Engagement_ModelName AS EngagementModel,
+        s.ServiceName AS Service,
+        p.ProbabilityRange AS Probability,
+        os.Opportunities_StatusName AS Status,
+        em.Engagement_ModelName AS EngagementModel,
 
-          STRING_AGG(sc.SubCategoryName, ', ') AS Technology,
-          STRING_AGG(CAST(sc.SubCategoryId AS VARCHAR), ',') AS TechnologyIds
-        FROM Opportunities o
-        LEFT JOIN Services s ON o.ServiceId = s.ServiceId
-        LEFT JOIN Probability p ON o.ProbabilityId = p.ProbabilityId
-        LEFT JOIN Opportunities_Status os ON o.Opportunity_StatusId = os.Opportunity_StatusId
-        LEFT JOIN Engagement_Models em ON o.EngagementId = em.EngagementId
-        LEFT JOIN opportunity_categories oc ON o.OpportunityId = oc.OpportunityId
-        LEFT JOIN SubCategory sc ON oc.SubCategoryId = sc.SubCategoryId
-        WHERE o.OpportunityId = @OpportunityId
-        GROUP BY
-          o.OpportunityId,
-          o.ServiceId,
-          o.ProbabilityId,
-          o.Opportunity_StatusId,
-          o.EngagementId,
-          s.ServiceName,
-          p.ProbabilityRange,
-          os.Opportunities_StatusName,
-          em.Engagement_ModelName
-      `);
+        GROUP_CONCAT(sc.SubCategoryName SEPARATOR ', ') AS Technology,
+        GROUP_CONCAT(sc.SubCategoryId SEPARATOR ',') AS TechnologyIds
+      FROM Opportunities o
+      LEFT JOIN Services s ON o.ServiceId = s.ServiceId
+      LEFT JOIN Probability p ON o.ProbabilityId = p.ProbabilityId
+      LEFT JOIN Opportunities_Status os ON o.Opportunity_StatusId = os.Opportunity_StatusId
+      LEFT JOIN Engagement_Models em ON o.EngagementId = em.EngagementId
+      LEFT JOIN opportunity_categories oc ON o.OpportunityId = oc.OpportunityId
+      LEFT JOIN SubCategory sc ON oc.SubCategoryId = sc.SubCategoryId
+      WHERE o.OpportunityId = ?
+      GROUP BY
+        o.OpportunityId,
+        o.ServiceId,
+        o.ProbabilityId,
+        o.Opportunity_StatusId,
+        o.EngagementId,
+        s.ServiceName,
+        p.ProbabilityRange,
+        os.Opportunities_StatusName,
+        em.Engagement_ModelName
+      `,
+      [OpportunityId]
+    );
 
-    const row = result.recordset[0];
+    const row = rows[0];
 
     return NextResponse.json({
       ...row,
@@ -279,57 +264,51 @@ export async function GET(
 }
 
 
-/* =====================================================
-   SHARED SELECT QUERY (WITH IDS + DISPLAY VALUES)
-===================================================== */
+  //  SHARED SELECT QUERY 
+
 function getOpportunitySelectQuery() {
   return `
     SELECT
       o.OpportunityId,
 
-      -- IDS (FOR EDIT)
+      -- IDS
       o.ServiceId,
       o.ProbabilityId,
       o.Opportunity_StatusId AS StatusId,
       o.EngagementId,
 
-      -- DISPLAY VALUES (FOR TABLE)
+      -- DISPLAY
       s.ServiceName AS Service,
       p.ProbabilityRange AS Probability,
       os.Opportunities_StatusName AS Status,
       em.Engagement_ModelName AS EngagementModel,
 
       -- TECHNOLOGY
-      STRING_AGG(sc.SubCategoryName, ', ') AS Technology,
-      STRING_AGG(CAST(sc.SubCategoryId AS VARCHAR), ',') AS TechnologyIds,
+      GROUP_CONCAT(DISTINCT sc.SubCategoryName SEPARATOR ', ') AS Technology,
+      GROUP_CONCAT(DISTINCT sc.SubCategoryId SEPARATOR ',') AS TechnologyIds,
 
-      -- ✅ OPPORTUNITY CONTACT SUMMARY
-      STRING_AGG(
-        oc.FullName + ' (' + oc.MobilePhone + ')',
-        CHAR(10)
+      -- OPPORTUNITY CONTACTS (GROUPED)
+      GROUP_CONCAT(
+        DISTINCT CONCAT(
+          'Full Name: ', oc.FullName, '\n',
+          'Mobile: ', oc.MobilePhone, '\n',
+          'Email: ', oc.WorkEmail
+        )
+        SEPARATOR '\n---\n'
       ) AS OpportunityContact,
 
       o.CreatedOn AS CreatedDate
     FROM Opportunities o
-    LEFT JOIN Services s 
-      ON o.ServiceId = s.ServiceId
-    LEFT JOIN Probability p 
-      ON o.ProbabilityId = p.ProbabilityId
-    LEFT JOIN Opportunities_Status os 
-      ON o.Opportunity_StatusId = os.Opportunity_StatusId
-    LEFT JOIN Engagement_Models em 
-      ON o.EngagementId = em.EngagementId
-    LEFT JOIN opportunity_categories ocg 
-      ON o.OpportunityId = ocg.OpportunityId
-    LEFT JOIN SubCategory sc 
-      ON ocg.SubCategoryId = sc.SubCategoryId
-
-    -- ✅ ADD THIS JOIN
+    LEFT JOIN Services s ON o.ServiceId = s.ServiceId
+    LEFT JOIN Probability p ON o.ProbabilityId = p.ProbabilityId
+    LEFT JOIN Opportunities_Status os ON o.Opportunity_StatusId = os.Opportunity_StatusId
+    LEFT JOIN Engagement_Models em ON o.EngagementId = em.EngagementId
+    LEFT JOIN opportunity_categories ocg ON o.OpportunityId = ocg.OpportunityId
+    LEFT JOIN SubCategory sc ON ocg.SubCategoryId = sc.SubCategoryId
     LEFT JOIN OpportunityContacts oc
       ON o.OpportunityId = oc.OpportunityId
-
-    WHERE o.OpportunityId = @OpportunityId
-
+     AND oc.IsDeleted = 0
+    WHERE o.OpportunityId = ?
     GROUP BY
       o.OpportunityId,
       o.ServiceId,
@@ -343,4 +322,3 @@ function getOpportunitySelectQuery() {
       o.CreatedOn
   `;
 }
-
