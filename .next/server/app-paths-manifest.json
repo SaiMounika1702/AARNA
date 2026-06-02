@@ -1,14 +1,8 @@
 {
-  "/webpage/page": "app/webpage/page.js",
   "/page": "app/page.js",
-  "/api/employees/leads/[leadID]/route": "app/api/employees/leads/[leadID]/route.js",
-  "/api/employees/leads/route": "app/api/employees/leads/route.js",
-  "/api/employees/leads/[leadID]/reminders/route": "app/api/employees/leads/[leadID]/reminders/route.js",
-  "/api/dashboard/route": "app/api/dashboard/route.js",
-  "/api/employees/prospects/route": "app/api/employees/prospects/route.js",
-  "/api/employees/account/route": "app/api/employees/account/route.js",
-  "/api/masters/others/route": "app/api/masters/others/route.js",
-  "/api/employees/leads/[leadID]/opportunities/route": "app/api/employees/leads/[leadID]/opportunities/route.js",
-  "/api/masters/categories-with-subcategories/route": "app/api/masters/categories-with-subcategories/route.js",
-  "/api/employees/leads/[leadID]/opportunities/[OpportunityId]/contacts/route": "app/api/employees/leads/[leadID]/opportunities/[OpportunityId]/contacts/route.js"
+  "/api/auth/callback/route": "app/api/auth/callback/route.js",
+  "/webpage/page": "app/webpage/page.js",
+  "/api/invoices/route": "app/api/invoices/route.js",
+  "/api/projects/resource-mapping/route": "app/api/projects/resource-mapping/route.js",
+  "/api/projects/route": "app/api/projects/route.js"
 }

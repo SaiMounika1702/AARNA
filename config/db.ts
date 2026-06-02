@@ -1,11 +1,10 @@
 import mysql from "mysql2/promise";
 
-
 const config = {
   host: "localhost",     
   user: "root",           
   password: "root",       
-  database: "acarsh_db",
+  database: "aarna_v2dev",
 
   waitForConnections: true,
   connectionLimit: 10,

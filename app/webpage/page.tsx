@@ -1,302 +1,129 @@
-// page.tsx (updated)
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { RootState } from "../../store/store";
+import { useDispatch } from "react-redux";
 import { clearUser } from "../../store/userSlice";
-import { setEmployees } from "../../store/employeesSlice";
-import EmployeeList, { Employee } from "./components/EmployeeList";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
-import AddLeadPage from "./leads/addleed/page";
-import LeadDetailsPage from "./leads/Leaddetails/page";
-import EditLeadPage from "./leads/Editlead/page";
-import DashboardPage from "./dashboard/page";
+import InvoicePage from "./components/invoice/invoicepage";
+import GenerateInvoice from "./components/invoice/generateinvoicepage";
+import ReportsPage from "./components/reports/reportspage";
+import ViewInvoicePage from "./components/invoice/view";
+import ProjectsPage from "./components/projects/projectspage";
+
+
 
 // Tabs
-type TabKey =
-  | "dashboard"
-  | "leads"
-  | "addLead"
-  | "addProspect"
-  | "addAccount"
-  | "Prospect"
-  | "leadDetails"
-  | "Account"
-  | "Reminder"
-  | "editLead";
+export type TabKey =
+  | "Invoice"
+  | "generate Invoice"
+  | "ViewInvoice"
+  | "Reports"
+  | "Projects";
 
-export default function HelloPage(): JSX.Element {
+export default function Hellopage(): JSX.Element {
   const dispatch = useDispatch();
-  const router = useRouter();
   const searchParams = useSearchParams();
 
-  // user (for welcome text)
-  const user = useSelector(
-    (s: RootState) => (s as any).user ?? (s as any).auth?.user ?? null
-  );
-
-  // employees from store (fallback)
-  const employeesFromStore = useSelector(
-    (s: RootState) => (s as any).employees ?? []
-  );
-
-  const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
-  const [loading, setLoading] = useState(false);
-  const [employeesLocal, setEmployeesLocal] = useState<Employee[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedLeadId, setSelectedLeadId] = useState<number | string | null>(
-    null
-  );
-  const [selectedLeadOrigin, setSelectedLeadOrigin] = useState<
-    "leads" | "Prospect" | "Account" | null
-  >(null);
+  // start on the invoice tab instead of clients
+  const [activeTab, setActiveTab] = useState<TabKey>("Invoice");
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Set activeTab based on URL tab param
+  // Set activeTab from URL
   useEffect(() => {
-    const tab = searchParams.get("tab");
+    const tab = searchParams.get("tab") as TabKey | null;
+
     if (
       tab &&
       [
-        "dashboard",
-        "leads",
-        "Prospect",
-        "Account",
-        "Reminder",
+        "Invoice",
+        "Reports",
+        "generate Invoice",
+        "Projects",
       ].includes(tab)
     ) {
-      handleTab(tab as TabKey);
+      setActiveTab(tab);
     }
   }, [searchParams]);
 
   const tabIcons: Record<TabKey, React.ReactNode> = {
-    dashboard: (
-      <Image src="/dashboard1.png" alt="Dashboard" width={20} height={20} />
-    ),
-    leads: <Image src="/group.png" alt="Leads" width={20} height={20} />,
-    Prospect: (
-      <Image src="/prospect.png" alt="Prospect" width={20} height={20} />
-    ),
-    Account: <Image src="/account.png" alt="Account" width={20} height={20} />,
-    Reminder: <Image src="/bell.png" alt="Reminder" width={20} height={20} />,
-    addLead: "",
-    leadDetails: "",
-    addProspect: "",
-    addAccount: "",
-    editLead: "",
+    Invoice: <Image src="/prospect.png" alt="" width={20} height={20} />,
+    Reports: <Image src="/dashboard1.png" alt="" width={20} height={20} />,
+    "generate Invoice": <Image src="/invoice.png" alt="" width={20} height={20} />,
+    "ViewInvoice": <Image src="/view.png" alt="" width={20} height={20} />,
+    "Projects": <Image src="/prospect.png" alt="" width={20} height={20} />,
   };
 
-  // ---- API CALLS ----
-
-  const fetchLeadsList = async () => {
-    try {
-      setError(null);
-      setLoading(true);
-
-      const res = await fetch("/api/employees/leads");
-      if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
-
-      const data: Employee[] = await res.json();
-      // dispatch(setEmployees(data));
-      setEmployeesLocal(data);
-    } catch (err: any) {
-      console.error("Error fetching leads:", err);
-      setError(err?.message ?? "Unknown error");
-      setEmployeesLocal([]);
-    } finally {
-      setLoading(false);
-    }
+  const pageTitles: Record<TabKey, { title: string; subtitle: string }> = {
+    Invoice: {
+      title: "Invoice Management",
+      subtitle: "Track and manage your invoices efficiently",
+    },
+    Reports: {
+      title: "Reports Management",
+      subtitle: "View and manage reports",
+    },
+    "generate Invoice": {
+      title: "Generate Invoice",
+      subtitle: "Create professional invoices with ease",
+    },
+    "ViewInvoice": {
+      title: "View Invoice",
+      subtitle: "View detailed invoice information",
+    },
+    "Projects": {
+      title: "Project Management",
+      subtitle: "Manage client projects and map resources efficiently",
+    },
   };
 
-  const fetchProspectsList = async () => {
-    try {
-      setError(null);
-      setLoading(true);
 
-      const res = await fetch("/api/employees/prospects");
-      if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
-
-      const data: Employee[] = await res.json();
-      // dispatch(setEmployees(data));
-      setEmployeesLocal(data);
-    } catch (err: any) {
-      console.error("Error fetching prospects:", err);
-      setError(err?.message ?? "Unknown error");
-      setEmployeesLocal([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchAccountList = async () => {
-    try {
-      setError(null);
-      setLoading(true);
-
-      const res = await fetch("/api/employees/account");
-      if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
-
-      const data: Employee[] = await res.json();
-      // dispatch(setEmployees(data));
-      setEmployeesLocal(data);
-    } catch (err: any) {
-      console.error("Error fetching prospects:", err);
-      setError(err?.message ?? "Unknown error");
-      setEmployeesLocal([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-  const handleDeleteLead = async (leadId: number | string) => {
-    if (!confirm("Are you sure you want to delete this lead?")) return;
-
-    try {
-      const res = await fetch(`/api/employees/leads?leadId=${leadId}`, {
-        method: "DELETE",
-      });
-
-      if (!res.ok) {
-        alert("Failed to delete lead");
-        return;
-      }
-
-      // Update UI only
-      setEmployeesLocal((prev) =>
-        prev ? prev.filter((l) => l.LeadId !== leadId) : prev
-      );
-    } catch (err) {
-      console.error("Delete failed:", err);
-      alert("Something went wrong while deleting");
-    }
-  };
-
-  // TAB HANDLER 
-
-  async function handleTab(tab: TabKey) {
+  function handleTab(tab: TabKey) {
     setActiveTab(tab);
-
-    if (tab === "leads") {
-      await fetchLeadsList();
-    } else if (tab === "Prospect") {
-      await fetchProspectsList();
-    } else if (tab === "Account") {
-      await fetchAccountList();
-    }
   }
 
   function handleLogout() {
     dispatch(clearUser());
-    localStorage.removeItem("user");
-    router.push("/");
+    window.location.href = "/api/auth/logout";
   }
 
   function toggleSidebar() {
     setSidebarCollapsed((prev) => !prev);
   }
 
-  // ---- RENDER CONTENT ----
-
+  // RENDER CONTENT
   const renderContent = () => {
     switch (activeTab) {
+      case "Invoice":
+  return (
+    <InvoicePage
+      setActiveTab={setActiveTab}
+      setSelectedInvoiceId={setSelectedInvoiceId}
+    />
+  );
 
-      case "dashboard":
-        return <DashboardPage />;
+      case "generate Invoice":
+        return <GenerateInvoice setActiveTab={setActiveTab} />;
 
-      case "leads":
-        return (
-          <EmployeeList
-            type="lead"
-            employees={employeesLocal ?? employeesFromStore}
-            loading={loading}
-            error={error}
-            onAddLead={() => setActiveTab("addLead")}
-            onDelete={handleDeleteLead}
-            onOpenLeadDetails={(leadId) => {
-              setSelectedLeadId(leadId);
-              setSelectedLeadOrigin("leads");
-              setActiveTab("leadDetails");
-            }}
-          />
-        );
+      case "ViewInvoice":
+  return selectedInvoiceId ? (
+    <ViewInvoicePage
+      setActiveTab={setActiveTab}
+      invoiceId={selectedInvoiceId}
+    />
+  ) : null;
 
-      case "Prospect":
-        return (
-          <EmployeeList
-            type="prospect"
-            employees={employeesLocal ?? employeesFromStore}
-            loading={loading}
-            error={error}
-            onAddLead={() => setActiveTab("addProspect")}
-            onDelete={handleDeleteLead}
-            onOpenLeadDetails={(leadId) => {
-              setSelectedLeadId(leadId);
-              setSelectedLeadOrigin("Prospect");
-              setActiveTab("leadDetails");
-            }}
-          />
-        );
+      case "Reports":
+        return <ReportsPage  />;
 
-      case "Account":
-        return (
-          <EmployeeList
-            type="account"
-            employees={employeesLocal ?? employeesFromStore}
-            loading={loading}
-            error={error}
-            onAddLead={() => setActiveTab("addAccount")}
-            onDelete={handleDeleteLead}
-            onOpenLeadDetails={(leadId) => {
-              setSelectedLeadId(leadId);
-              setSelectedLeadOrigin("Account");
-              setActiveTab("leadDetails");
-            }}
-          />
-        );
-
-      case "addLead":
-        return <AddLeadPage type="lead" onBack={() => handleTab("leads")} />;
-
-      case "addProspect":
-        return (
-          <AddLeadPage type="prospect" onBack={() => handleTab("Prospect")} />
-        );
-
-      case "addAccount":
-        return (
-          <AddLeadPage type="account" onBack={() => handleTab("Account")} />
-        );
-
-      case "leadDetails":
-        return (
-          <LeadDetailsPage
-            leadId={selectedLeadId}
-            origin={selectedLeadOrigin ?? "leads"}
-            
-            onBack={() => setActiveTab(selectedLeadOrigin ?? "leads")}
-            onEdit={(id?: string | number | null) => {
-              if (id != null) setSelectedLeadId(id);
-              setActiveTab("editLead");
-            }}
-          />
-        );
-
-      case "editLead":
-        return (
-          <EditLeadPage
-            leadId={selectedLeadId}
-            origin={selectedLeadOrigin}
-            onBack={() => setActiveTab("leadDetails")}
-          />
-        );
+      case "Projects":
+        return <ProjectsPage setActiveTab={setActiveTab} />;
 
       default:
         return null;
     }
   };
-
-  // ---- LAYOUT ----
 
   return (
     <div
@@ -304,165 +131,95 @@ export default function HelloPage(): JSX.Element {
         minHeight: "100vh",
         display: "flex",
         fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto",
-        position: "relative",
         background: "#f3f4f6",
-        overflow: "hidden",
       }}
     >
       {/* LEFT SIDEBAR */}
       <aside
         style={{
-          width: sidebarCollapsed ? 64 : 230,
+          width: sidebarCollapsed ? 64 : 250,
           minWidth: sidebarCollapsed ? 64 : 230,
           height: "100vh",
           borderRight: "1px solid #e6e6e6",
           paddingTop: sidebarCollapsed ? 16 : 18,
-          paddingBottom: 18,
           paddingLeft: sidebarCollapsed ? 8 : 18,
           paddingRight: sidebarCollapsed ? 8 : 18,
           background: "#fff",
-          overflowY: "auto",
-          overflowX: "hidden",
           transition: "width 0.25s ease, padding 0.25s ease",
           boxSizing: "border-box",
           position: "fixed",
           top: 0,
-          zIndex: 1,
         }}
       >
-        {/* LOGO — visible ONLY when NOT collapsed */}
+        {/* LOGO */}
         {!sidebarCollapsed && (
-          <>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 8,
-              }}
-            >
-              <div
-                style={{
-                  width: 220,
-                  background: "#fff",
-                  padding: 14,
-                  borderRadius: 6,
-                  boxShadow: "0 1px 0 rgba(0,0,0,0.05)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  overflow: "hidden",
-                }}
-              >
-                <Image
-                  src="/logo1.png"
-                  alt="Logo"
-                  width={260}
-                  height={120}
-                  style={{
-                    width: "90%",
-                    height: "75%",
-                    objectFit: "contain",
-                    display: "block",
-                  }}
-                />
-              </div>
-            </div>
-
-            <div
-              style={{
-                height: 0,
-                background: "#efefef",
-                margin: "10px 0 14px 0",
-              }}
+          <div style={{ textAlign: "center", marginBottom: 20 }}>
+            <Image
+              src="/logo1.png"
+              alt="Logo"
+              width={150}
+              height={150}
+              style={{ objectFit: "contain" }}
             />
-          </>
+          </div>
         )}
 
-        {/* NAVIGATION MENU */}
-        <nav>
-          <ul
-            style={{
-              listStyle: "none",
-              padding: 0,
-              margin: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-              marginTop: sidebarCollapsed ? 70 : 20,
-            }}
-          >
-            {(
-              [
-                "dashboard",
-                "leads",
-                "Prospect",
-                "Account",
-                "Reminder",
-              ] as TabKey[]
-            ).map((tab) => {
-              const label = tab[0].toUpperCase() + tab.slice(1);
-              const active = activeTab === tab;
-              const icon = tabIcons[tab];
+        {/* MENU */}
+        <ul
+          style={{
+            listStyle: "none",
+            padding: 0,
+            marginTop: sidebarCollapsed ? 60 : 20,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          {(
+            [
+              "Invoice",
+              "Projects",
+              "Reports",
+            ] as TabKey[]
+          ).map((tab) => {
+            const active = activeTab === tab;
+            const icon = tabIcons[tab];
 
-              return (
-                <li key={tab} style={{ paddingRight: 8 }}>
-                  <button
-                    onClick={() => handleTab(tab)}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: sidebarCollapsed ? 0 : 12,
-                      textAlign: "left",
-                      padding: sidebarCollapsed ? "10px 6px" : "10px 14px",
-                      borderRadius: 8,
-                      border: "none",
-                      cursor: "pointer",
-                      background: active ? "#1e53d7" : "#f7f7f7",
-                      color: active ? "#fff" : "#111",
-                      minHeight: 44,
-                      justifyContent: sidebarCollapsed
-                        ? "center"
-                        : "flex-start",
-                      transition: "background 0.15s ease, color 0.15s ease",
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        width: 22,
-                        height: 22,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {icon}
+            return (
+              <li key={tab}>
+                <button
+                  onClick={() => handleTab(tab)}
+                  style={{
+                    width: "100%",
+                    // height: 30,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: sidebarCollapsed ? 0 : 12,
+                    padding: sidebarCollapsed ? "10px 6px" : "10px 14px",
+                    borderRadius: 8,
+                    border: "none",
+                    cursor: "pointer",
+                    // background: active ? "#24b5ee" : "transparent",
+                    background: active ? "linear-gradient(to right, #6f42c1, #4e73df)" : "transparent",
+                    minHeight: 44,
+                    justifyContent: sidebarCollapsed
+                      ? "center"
+                      : "flex-start",
+                    color: active ? "#ffffff" : "#000000",
+                  }}
+                >
+                  {icon}
+
+                  {!sidebarCollapsed && (
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>
+                      {tab}
                     </span>
-
-                    {!sidebarCollapsed && (
-                      <span
-                        style={{
-                          flex: 1,
-                          fontSize: 14,
-                          fontWeight: 500,
-                          color: active ? "#fff" : "#222",
-                        }}
-                      >
-                        {label}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-
-        {!sidebarCollapsed && (
-          <div style={{ marginTop: 20, fontSize: 13, color: "#666" }}></div>
-        )}
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </aside>
 
       {/* RIGHT SIDE */}
@@ -472,95 +229,106 @@ export default function HelloPage(): JSX.Element {
           marginLeft: sidebarCollapsed ? 64 : 230,
           height: "100vh",
           overflowY: "auto",
-          padding: 0,
           background: "#fff",
-          transition: "all 0.3s ease",
+          transition: "0.3s",
         }}
       >
-        {/* BLUE TOP BAR */}
+        {/* TOP BAR */}
         <div
           style={{
             height: 60,
-            backgroundColor: "#3a77e3",
+            // background: "linear-gradient(to right, #6f42c1, #4e73df)",
+            background: "linear-gradient(90deg, #355bf3, #9b23ea)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             color: "white",
-            boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
-            boxSizing: "border-box",
             position: "fixed",
             top: 0,
             left: sidebarCollapsed ? 64 : 230,
-            width: `calc(100% - ${sidebarCollapsed ? 64 : 230}px)`,
-            zIndex: 2,
+            width: `calc(100% - ${sidebarCollapsed ? 64 : 230}px - 50px)`,
+            padding: "0 30px",
+            transition: "0.3s",
+
           }}
         >
-          {/* Sidebar toggle */}
+          {/* Toggle */}
           <div
             onClick={toggleSidebar}
             style={{
               position: "absolute",
-              left: "-31px",
-              top: "50%",
-              transform: "translateY(-50%)",
+              left: "-30px",
               width: 50,
               height: 60,
-              borderRadius: "999px 0 0 990px",
+              borderRadius: "999px 0 0 999px",
               background: "#f56c00",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
-              boxShadow: "0 0 4px rgba(0,0,0,0.25)",
             }}
           >
-            <span
-              style={{
-                fontSize: 15,
-                lineHeight: 1,
-                color: "white",
-                userSelect: "none",
-              }}
-            >
-              {sidebarCollapsed ? ">>" : "<<"}
-            </span>
+            {sidebarCollapsed ? ">>" : "<<"}
           </div>
 
-          <div
-            style={{
-              fontWeight: 600,
-              fontSize: 30,
-              flex: 1,
-              paddingLeft: 30,
-              letterSpacing: 1,
-            }}
-          >
-            ACARsh
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 26 }}>AARNA</div>
 
           <button
             onClick={handleLogout}
             style={{
-              padding: "5px 10px",
+              padding: "6px 12px",
               borderRadius: 6,
               border: "none",
-              backgroundColor: "#f56c00",
+              background: "#f56c00",
               color: "white",
               cursor: "pointer",
               fontWeight: 600,
-              fontSize: 13,
-              marginRight: 20,
+
             }}
           >
-            Logout
+            Log Out
           </button>
         </div>
 
-        {/* CONTENT BODY */}
-        <div style={{ padding: 60, paddingRight: 25, paddingLeft: 30 }}>
+        {/* CONTENT */}
+        <div
+          style={{
+            paddingTop: 80,
+            paddingLeft: 50,
+            paddingRight: 30,
+            paddingBottom: 20,
+          }}
+        >
+          {/* PAGE HEADER */}
+          <div
+            style={{
+              // background: "linear-gradient(to right, #4e73df, #6f42c1)",
+              background: "linear-gradient(90deg, #9b23ea, #355bf3)",
+              color: "white",
+              padding: "20px 30px",
+              borderRadius: 10,
+              marginBottom: 20,
+              display: "flex",
+              justifyContent: "space-between", // pushes subtitle to right
+              alignItems: "center", // vertical center alignment
+            }}
+          >
+            <h2 style={{ margin: 0 }}>{pageTitles[activeTab].title || ""}</h2>
+            <p style={{ margin: 0, fontSize: 13 }}>
+              {pageTitles[activeTab].subtitle || ""}
+            </p>
+          </div>
+
+          {/* DYNAMIC PAGE */}
           {renderContent()}
         </div>
+
+
       </main>
     </div>
+
   );
+
 }
+
+
